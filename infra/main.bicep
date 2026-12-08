@@ -6,7 +6,7 @@
 @maxLength(16)
 param namePrefix string = 'taskmanager'
 
-param location string = 'eastus2'
+param location string = 'centralus'
 
 @description('Container image of the API, including its tag.')
 param apiImage string

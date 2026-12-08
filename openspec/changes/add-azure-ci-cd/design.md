@@ -34,7 +34,7 @@ See `proposal.md` - Why. Relevant current state:
 ### Architecture
 
 ```
-  GitHub Actions                                Azure (resource group, eastus2)
+  GitHub Actions                                Azure (resource group, centralus)
   +-------------------+  OIDC   +--------------------------------------------------+
   | deploy job        |-------->|  Static Web App (Free)   https://<swa>.azurestatic|
   | environment:      |         |    dist/browser + config.json {apiBaseUrl}        |
@@ -56,7 +56,7 @@ connection string differs in Azure.
 ### Bicep template (`infra/main.bicep`)
 
 One template, deployed with `az deployment group create` to a resource group created during setup. Parameters: name
-prefix, location (`eastus2`), API image, deployment principal (object id, name), tenant id, JWT signing key and pepper
+prefix, location (`centralus`), API image, deployment principal (object id, name), tenant id, JWT signing key and pepper
 (`@secure()`). Outputs: API FQDN, Static Web App name and host name, SQL server FQDN, database name, API identity name
 and client id.
 
@@ -245,7 +245,7 @@ assignments, so Contributor is sufficient.
 
 ## Migration Plan
 
-One-time setup (README): create the resource group in `eastus2`; create the Entra app, service principal, Contributor
+One-time setup (README): create the resource group in `centralus`; create the Entra app, service principal, Contributor
 role on the group and the federated credential; create the GitHub `production` environment limited to `main` with
 the variables and the two generated secrets (`openssl rand -base64 48`); push to `main`; make the GHCR package public
 after the first `publish` job if the first deploy fails to pull; re-run.
