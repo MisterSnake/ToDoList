@@ -20,7 +20,7 @@ Every route except the login and sign-up pages SHALL require an active session. 
 
 #### Scenario: Authenticated user opens login or sign-up
 - **WHEN** a user with an active session opens the login or sign-up page
-- **THEN** they are redirected to the home page
+- **THEN** they are redirected to the task list
 
 ### Requirement: Login view
 The login page SHALL ask for email and password, validate that both are present before submitting, and show a failed login as one message inside the form, without saying which field was wrong.
@@ -28,7 +28,7 @@ The login page SHALL ask for email and password, validate that both are present 
 #### Scenario: Successful login
 - **WHEN** the user submits a valid email and password
 - **THEN** a session is started
-- **AND** the user is taken to the home page or to the originally requested page
+- **AND** the user is taken to the originally requested page, or to the task list when there is none
 
 #### Scenario: Invalid credentials
 - **WHEN** the backend answers the login with 401
