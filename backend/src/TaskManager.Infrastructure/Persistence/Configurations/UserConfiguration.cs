@@ -17,7 +17,9 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasKey(user => user.Id).HasName("pk_users");
         builder.Property(user => user.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(user => user.Email).HasColumnName("email").HasMaxLength(254);
-        builder.Property(user => user.NormalizedEmail).HasColumnName("normalized_email").HasMaxLength(254);
+        // Compared byte by byte: EmailNormalizer alone decides which emails are the same account.
+        builder.Property(user => user.NormalizedEmail).HasColumnName("normalized_email").HasMaxLength(254)
+            .UseCollation("Latin1_General_100_BIN2");
         builder.Property(user => user.DisplayName).HasColumnName("display_name").HasMaxLength(100);
         builder.Property(user => user.PasswordHash).HasColumnName("password_hash").HasMaxLength(255);
         builder.Property(user => user.CreatedAt).HasColumnName("created_at");

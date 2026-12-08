@@ -5,7 +5,7 @@ using System.Text.Json;
 using Dapper;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
@@ -21,9 +21,9 @@ public sealed class LoginEndpointTests : IAsyncLifetime
     private readonly string _displayName = TestData.DisplayName();
     private readonly string _password = TestData.Password();
 
-    public LoginEndpointTests(PostgresContainerFixture postgres)
+    public LoginEndpointTests(SqlServerContainerFixture sqlServer)
     {
-        _connectionString = postgres.ConnectionString;
+        _connectionString = sqlServer.ConnectionString;
         _factory = new ApiFactory(_connectionString);
         _client = _factory.CreateClient();
     }
@@ -144,7 +144,7 @@ public sealed class LoginEndpointTests : IAsyncLifetime
     public async Task Me_returns_401_when_the_account_no_longer_exists()
     {
         var login = await ReadJsonAsync(await _client.LoginAsync(_email, _password));
-        await using (var connection = new NpgsqlConnection(_connectionString))
+        await using (var connection = new SqlConnection(_connectionString))
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 "DELETE FROM users WHERE normalized_email = @_email",

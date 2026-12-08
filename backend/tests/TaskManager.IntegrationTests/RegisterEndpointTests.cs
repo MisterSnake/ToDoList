@@ -16,9 +16,9 @@ public sealed class RegisterEndpointTests : IAsyncDisposable
     private readonly string _displayName = TestData.DisplayName();
     private readonly string _password = TestData.Password();
 
-    public RegisterEndpointTests(PostgresContainerFixture postgres)
+    public RegisterEndpointTests(SqlServerContainerFixture sqlServer)
     {
-        _connectionString = postgres.ConnectionString;
+        _connectionString = sqlServer.ConnectionString;
         _factory = new ApiFactory(_connectionString);
         _client = _factory.CreateClient();
     }

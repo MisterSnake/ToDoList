@@ -6,7 +6,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 namespace TaskManager.IntegrationTests;
 
 /// <summary>HTTPS redirection, HSTS and forwarded headers.</summary>
-public class TransportSecurityTests(PostgresContainerFixture postgres)
+public class TransportSecurityTests(SqlServerContainerFixture sqlServer)
 {
     private const string Hsts = "Strict-Transport-Security";
     private const string Loopback = "127.0.0.1";
@@ -83,7 +83,7 @@ public class TransportSecurityTests(PostgresContainerFixture postgres)
     public async Task The_rate_limit_uses_the_forwarded_client_ip_only_from_a_trusted_proxy(
         string peer, HttpStatusCode expectedForAnotherClient)
     {
-        await using var baseFactory = new ApiFactory(postgres.ConnectionString, authPermitLimit: 1);
+        await using var baseFactory = new ApiFactory(sqlServer.ConnectionString, authPermitLimit: 1);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder
             .UseSetting("FORWARDEDHEADERS_ENABLED", "true")
             .UseSetting("ForwardedHeaders:KnownProxies:0", ProxyAddress)
@@ -108,7 +108,7 @@ public class TransportSecurityTests(PostgresContainerFixture postgres)
 
     private WebApplicationFactory<Program> CreateFactory(
         string environment, params (string Key, string? Value)[] settings) =>
-        new ApiFactory(postgres.ConnectionString, environment).WithWebHostBuilder(builder =>
+        new ApiFactory(sqlServer.ConnectionString, environment).WithWebHostBuilder(builder =>
         {
             foreach (var (key, value) in settings)
             {

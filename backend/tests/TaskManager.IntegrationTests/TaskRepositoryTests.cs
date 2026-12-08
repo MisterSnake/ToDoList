@@ -1,15 +1,15 @@
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.Application.Tasks;
 using TaskManager.Domain.Tasks;
 using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
-public sealed class TaskRepositoryTests(PostgresContainerFixture postgres) : IAsyncDisposable
+public sealed class TaskRepositoryTests(SqlServerContainerFixture sqlServer) : IAsyncDisposable
 {
-    private readonly ServiceProvider _provider = InfrastructureServices.Build(postgres.ConnectionString);
+    private readonly ServiceProvider _provider = InfrastructureServices.Build(sqlServer.ConnectionString);
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -102,7 +102,7 @@ public sealed class TaskRepositoryTests(PostgresContainerFixture postgres) : IAs
         var ownerId = await _provider.AddUserAsync();
         var task = TaskData.Task(ownerId);
         await _provider.AddTasksAsync(task);
-        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
 
         await connection.ExecuteAsync(new CommandDefinition(
             "DELETE FROM users WHERE id = @ownerId", new { ownerId }, cancellationToken: CancellationToken));
@@ -114,18 +114,18 @@ public sealed class TaskRepositoryTests(PostgresContainerFixture postgres) : IAs
     public async Task The_database_rejects_a_status_outside_the_three_names()
     {
         var ownerId = await _provider.AddUserAsync();
-        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
 
-        var exception = await Should.ThrowAsync<PostgresException>(() => connection.ExecuteAsync(new CommandDefinition(
+        var exception = await Should.ThrowAsync<SqlException>(() => connection.ExecuteAsync(new CommandDefinition(
             """
             INSERT INTO tasks (id, owner_id, title, status, due_date, created_at, updated_at)
-            VALUES (gen_random_uuid(), @ownerId, 'Title', 'Archived', '2027-01-01', now(), now())
+            VALUES (NEWID(), @ownerId, 'Title', 'Archived', '2027-01-01', SYSDATETIMEOFFSET(), SYSDATETIMEOFFSET())
             """,
             new { ownerId },
             cancellationToken: CancellationToken)));
 
-        exception.SqlState.ShouldBe(PostgresErrorCodes.CheckViolation);
-        exception.ConstraintName.ShouldBe("ck_tasks_status");
+        exception.Number.ShouldBe(547);
+        exception.Message.ShouldContain("ck_tasks_status");
     }
 
     public ValueTask DisposeAsync() => _provider.DisposeAsync();
@@ -138,9 +138,9 @@ public sealed class TaskRepositoryTests(PostgresContainerFixture postgres) : IAs
 
     private async Task<Row?> RowAsync(Guid id)
     {
-        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
         var rows = await connection.QueryAsync<(string, string?, string, DateTime)>(new CommandDefinition(
-            "SELECT title, description, status, due_date::timestamp FROM tasks WHERE id = @id",
+            "SELECT title, description, status, CAST(due_date AS datetime2) FROM tasks WHERE id = @id",
             new { id },
             cancellationToken: CancellationToken));
 

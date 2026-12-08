@@ -1,6 +1,6 @@
 # Task Manager
 
-Monorepo with a .NET 11 backend (Clean Architecture) and an Angular 22 frontend, backed by PostgreSQL.
+Monorepo with a .NET 11 backend (Clean Architecture) and an Angular 22 frontend, backed by SQL Server (Azure SQL Database compatible).
 
 ## Prerequisites
 
@@ -15,6 +15,11 @@ Monorepo with a .NET 11 backend (Clean Architecture) and an Angular 22 frontend,
 **Docker must be running** (start Docker Desktop first). It hosts the development database and the containers used
 by the integration tests.
 
+The SQL Server container needs about **2 GB of memory** available to Docker. Its image is x86-64 only, so on Apple
+silicon it runs under emulation. Starting it **accepts the
+[SQL Server license](https://go.microsoft.com/fwlink/?linkid=857698)**; the Developer edition used here is free for
+development and testing, **not for production**.
+
 To check your setup, run these commands. Each one should succeed:
 
 ```sh
@@ -25,12 +30,12 @@ docker info             # fails if Docker is not running
 docker compose version
 ```
 
-Ports **5432** (database), **7080** and **5080** (API, HTTPS and HTTP) and **4200** (frontend) must be free.
+Ports **1433** (database), **7080** and **5080** (API, HTTPS and HTTP) and **4200** (frontend) must be free.
 
 ## Quick start
 
 The commands work in PowerShell, bash and zsh. Run them one at a time. The first run takes a few minutes because it
-downloads the PostgreSQL image and the packages.
+downloads the SQL Server image and the packages.
 
 **1. Get the code**
 
@@ -100,6 +105,19 @@ npm start
 
 After pulling new changes, repeat steps 2 to 4 so that new packages and migrations are applied.
 
+### Coming from the PostgreSQL version
+
+Earlier versions used PostgreSQL. Its data is **not** carried over, so create a new account after switching. To
+remove the old container and then **delete** its data, run from the repository root:
+
+```sh
+docker compose up -d --wait --remove-orphans
+docker volume rm taskmanager_postgres-data
+```
+
+Then repeat step 2 of the Quick start. If you had set `ConnectionStrings__Default` or a user secret for it, remove or
+replace it: the format has changed.
+
 ## Troubleshooting
 
 | Problem | Solution |
@@ -118,23 +136,24 @@ After pulling new changes, repeat steps 2 to 4 so that new packages and migratio
 | On Windows, a .NET DLL cannot be loaded and the error shows `0x800711C7` (blocked by an Application Control policy) | Windows blocked a locally built, unsigned DLL, for example through Smart App Control. This is not a test or code failure, and it can affect coverage runs, which rewrite DLLs, even when `dotnet test` passes. The `Microsoft-Windows-CodeIntegrity/Operational` event log names the blocked file. On a managed computer, ask your administrator. |
 | Port 7080, 5080 or 4200 is already in use | Stop the other program, often an earlier run of this app. |
 | `npm ci` fails with `EBUSY` | Stop the running frontend (`npm start`), then retry. |
-| Port 5432 is already in use, or the database rejects the password | Another PostgreSQL is probably using the port. Stop it, or use another port as described below. |
+| Port 1433 is already in use, or the database rejects the password | Another SQL Server is probably using the port. Stop it, or use another port as described below. |
+| The database container exits or never becomes healthy | Give Docker at least 2 GB of memory. `docker compose logs sqlserver` shows the cause. |
 
-**Using another database port**, for example 5433:
+**Using another database port**, for example 1434:
 
-1. In `docker-compose.yml`, change `127.0.0.1:5432:5432` to `127.0.0.1:5433:5432`.
+1. In `docker-compose.yml`, change `127.0.0.1:1433:1433` to `127.0.0.1:1434:1433`.
 2. Set the connection string in **each** terminal that runs `dotnet ef` or the API.
 
    PowerShell:
 
    ```powershell
-   $env:ConnectionStrings__Default = "Host=localhost;Port=5433;Database=taskmanager;Username=taskmanager;Password=taskmanager_local"
+   $env:ConnectionStrings__Default = "Server=127.0.0.1,1434;Database=taskmanager;User Id=sa;Password=TaskManager_local1;TrustServerCertificate=True"
    ```
 
    bash or zsh:
 
    ```sh
-   export ConnectionStrings__Default="Host=localhost;Port=5433;Database=taskmanager;Username=taskmanager;Password=taskmanager_local"
+   export ConnectionStrings__Default="Server=127.0.0.1,1434;Database=taskmanager;User Id=sa;Password=TaskManager_local1;TrustServerCertificate=True"
    ```
 
 3. Continue from step 2 of the Quick start. If you are already in `backend/`, run `docker compose up -d --wait` there;
@@ -147,7 +166,7 @@ backend/                           Everything for the .NET backend
   src/
     TaskManager.Domain/            Domain model (no dependencies)
     TaskManager.Application/       Use cases and abstractions
-    TaskManager.Infrastructure/    EF Core, Dapper, PostgreSQL
+    TaskManager.Infrastructure/    EF Core, Dapper, SQL Server
     TaskManager.Api/               HTTP host and composition root
   tests/
     TaskManager.UnitTests/
@@ -160,7 +179,7 @@ backend/                           Everything for the .NET backend
   coverage.ps1, coverage.sh        Tests with one combined coverage report
 frontend/                          Angular application
 openspec/                          Specifications and change proposals
-docker-compose.yml                 Development PostgreSQL
+docker-compose.yml                 Development SQL Server
 ```
 
 References only point inward: `Api -> Infrastructure -> Application -> Domain`.
@@ -172,14 +191,25 @@ parents, so backend commands do not work correctly from the repository root.
 ## Database
 
 ```sh
-docker compose up -d --wait   # start PostgreSQL and wait until it is healthy
+docker compose up -d --wait   # start SQL Server and wait until it is healthy
 docker compose ps             # check its status
 docker compose down           # stop it (data is kept; add -v to delete it)
 ```
 
-PostgreSQL listens on `localhost:5432`. The credentials in `docker-compose.yml` and
-`appsettings.Development.json` are for local development only. Override the API connection string with the
-`ConnectionStrings__Default` environment variable.
+SQL Server 2025 (Developer edition) listens on `127.0.0.1:1433` (IPv4 only), and the application uses the `taskmanager` database,
+which the migrations create. The `sa` password in `docker-compose.yml` and `appsettings.Development.json` is for
+local development only. It is applied when the data volume is first created. Override the API connection string with
+the `ConnectionStrings__Default` environment variable.
+
+Local connection strings use `127.0.0.1`, not `localhost`: on Windows `localhost` resolves to IPv6 first, where the
+container does not listen, and the connection fails.
+
+`TrustServerCertificate=True` is needed locally because the container has a self-signed certificate. Never use it for
+a deployed database (see [Configuration and secrets](#configuration-and-secrets)).
+
+Transient errors are retried: EF Core retries writes, and opening a connection for a read or the health check is
+retried with exponential waits of up to about one minute in total, not counting the time each attempt takes. This
+lets a paused Azure SQL serverless database resume without failing the request.
 
 ## Backend
 
@@ -193,7 +223,7 @@ dotnet build TaskManager.slnx     # restores packages and builds; warnings are e
 ## Database migrations
 
 The schema is created and changed only through EF Core migrations. The API does **not** migrate the database on
-startup, so apply migrations explicitly after starting PostgreSQL. First run both [Backend](#backend) commands:
+startup, so apply migrations explicitly after starting SQL Server. First run both [Backend](#backend) commands:
 `dotnet ef` builds the projects but does not restore their NuGet packages.
 
 ```sh
@@ -208,20 +238,12 @@ dotnet ef migrations add MigrationName --project src/TaskManager.Infrastructure 
 
 | Migration       | Change |
 |-----------------|--------|
-| `InitialCreate` | Empty starting point. |
-| `AddUsers`      | The `users` table, with a unique index on the normalized email. |
-| `AddTasks`      | The `tasks` table, owned by `users` with cascade delete. It only adds a table, so existing data is kept. |
+| `InitialCreate` | The `users` table, with a unique index on the normalized email (binary collation), and the `tasks` table, owned by `users` with cascade delete. |
 
-To undo `AddTasks`, which **drops the `tasks` table and every task**:
+To undo it, which **drops both tables with every account and task**:
 
 ```sh
-dotnet ef database update AddUsers --project src/TaskManager.Infrastructure --startup-project src/TaskManager.Api
-```
-
-To undo `AddTasks` and `AddUsers`, which **also drops the `users` table and every account**:
-
-```sh
-dotnet ef database update InitialCreate --project src/TaskManager.Infrastructure --startup-project src/TaskManager.Api
+dotnet ef database update 0 --project src/TaskManager.Infrastructure --startup-project src/TaskManager.Api
 ```
 
 ## Running the API
@@ -367,7 +389,7 @@ Invoke-RestMethod "https://localhost:7080/api/tasks?page=1&pageSize=20&status=To
 
 | Setting (environment variable) | Required | Value |
 |--------------------------------|----------|-------|
-| `ConnectionStrings__Default`   | Yes | PostgreSQL connection string. |
+| `ConnectionStrings__Default`   | Yes | SQL Server or Azure SQL Database connection string. |
 | `Jwt__SigningKey`              | Yes | At least 32 random bytes, base64 encoded. Signs access tokens. |
 | `PasswordHashing__Pepper`      | Yes | At least 32 random bytes, base64 encoded. Mixed into every password hash. |
 | `Jwt__Issuer`, `Jwt__Audience` | Set in `appsettings.json` | Names written into tokens and checked when they are read. |
@@ -376,6 +398,16 @@ Invoke-RestMethod "https://localhost:7080/api/tasks?page=1&pageSize=20&status=To
 `docker-compose.yml` are for local development only.** They are public. They let a fresh clone run without any
 setup, and outside the Development environment the API refuses to start with the committed signing key or pepper.
 It also refuses to start if either one is missing or too short.
+
+A production connection string must encrypt the connection and verify the server certificate. For Azure SQL
+Database, replace the placeholders and keep the password in a secret store:
+
+```
+Server=tcp:<server>.database.windows.net,1433;Database=<database>;User Id=<user>;Password=<password>;Encrypt=True;TrustServerCertificate=False;Connect Timeout=30
+```
+
+Keep `Debug` logging off for `Microsoft.EntityFrameworkCore` in deployed environments: SQL Server puts the duplicate
+value, here an email address, into the error that is logged at that level when an existing email registers again.
 
 In any other environment, supply your own values through environment variables or a secret store. This command
 generates one value; run it separately for each secret:
@@ -448,7 +480,7 @@ the API so that redirection, HSTS and the per-IP rate limit see the original sch
 ## Backend tests and coverage
 
 Tests run on Microsoft.Testing.Platform (configured in `global.json`). Integration tests start their own
-PostgreSQL container with Testcontainers, so Docker must be running; the compose database is not needed.
+SQL Server container with Testcontainers, so Docker must be running; the compose database is not needed.
 
 ```sh
 dotnet test --solution TaskManager.slnx                       # all tests

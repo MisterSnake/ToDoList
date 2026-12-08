@@ -1,13 +1,13 @@
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.Application.Abstractions.Users;
 using TaskManager.Domain.Users;
 using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
-public class UserRepositoryTests(PostgresContainerFixture postgres)
+public class UserRepositoryTests(SqlServerContainerFixture sqlServer)
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -16,7 +16,7 @@ public class UserRepositoryTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task TryAddAsync_saves_a_new_user_and_returns_true()
     {
-        await using var provider = InfrastructureServices.Build(postgres.ConnectionString);
+        await using var provider = InfrastructureServices.Build(sqlServer.ConnectionString);
         var user = TestData.User();
 
         var added = await TryAddAsync(provider, user);
@@ -29,7 +29,7 @@ public class UserRepositoryTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task TryAddAsync_returns_false_and_saves_nothing_for_a_duplicate_normalized_email()
     {
-        await using var provider = InfrastructureServices.Build(postgres.ConnectionString);
+        await using var provider = InfrastructureServices.Build(sqlServer.ConnectionString);
         var original = TestData.User();
         await TryAddAsync(provider, original);
         var duplicate = TestData.User($"  {original.Email.ToUpperInvariant()} ");
@@ -44,7 +44,7 @@ public class UserRepositoryTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task TryAddAsync_leaves_the_context_usable_after_a_duplicate()
     {
-        await using var provider = InfrastructureServices.Build(postgres.ConnectionString);
+        await using var provider = InfrastructureServices.Build(sqlServer.ConnectionString);
         var original = TestData.User();
         await TryAddAsync(provider, original);
         await using var scope = provider.CreateAsyncScope();
@@ -59,7 +59,7 @@ public class UserRepositoryTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task Concurrent_inserts_of_the_same_email_leave_exactly_one_row()
     {
-        await using var provider = InfrastructureServices.Build(postgres.ConnectionString);
+        await using var provider = InfrastructureServices.Build(sqlServer.ConnectionString);
         var email = TestData.UniqueEmail();
         var users = Enumerable.Range(0, 8).Select(_ => TestData.User(email)).ToArray();
 
@@ -79,7 +79,7 @@ public class UserRepositoryTests(PostgresContainerFixture postgres)
 
     private async Task<Row[]> RowsAsync(string normalizedEmail)
     {
-        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
         var rows = await connection.QueryAsync<(Guid, string, string, string)>(new CommandDefinition(
             "SELECT id, email, display_name, password_hash FROM users WHERE normalized_email = @normalizedEmail",
             new { normalizedEmail },

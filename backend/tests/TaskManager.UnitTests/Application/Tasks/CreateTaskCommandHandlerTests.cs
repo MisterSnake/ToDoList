@@ -52,7 +52,7 @@ public class CreateTaskCommandHandlerTests
         result.ShouldBe(TaskDto.From(_saved!));
     }
 
-    // PostgreSQL keeps microseconds, so a finer time would differ between this response and a later read.
+    // Timestamps are cut to whole microseconds, so that this response is identical to a later read.
     [Fact]
     public async Task Timestamps_are_limited_to_the_precision_of_the_database()
     {

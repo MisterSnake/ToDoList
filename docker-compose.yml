@@ -1,24 +1,27 @@
 name: taskmanager
 
 services:
-  postgres:
+  sqlserver:
     # Keep this tag in sync with the Testcontainers image used by the integration tests.
-    image: postgres:19-alpine
+    image: mcr.microsoft.com/mssql/server:2025-latest
     environment:
-      # Local development credentials only; not secrets.
-      POSTGRES_DB: taskmanager
-      POSTGRES_USER: taskmanager
-      POSTGRES_PASSWORD: taskmanager_local
+      # Running the container accepts the SQL Server license.
+      ACCEPT_EULA: "Y"
+      # Developer edition: free for development and testing, not for production.
+      MSSQL_PID: Developer
+      # Local development password only; not a secret.
+      MSSQL_SA_PASSWORD: TaskManager_local1
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:1433:1433"
     volumes:
-      # PostgreSQL 18+ images expect the volume at /var/lib/postgresql.
-      - postgres-data:/var/lib/postgresql
+      - sqlserver-data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U taskmanager -d taskmanager"]
+      # $$ leaves the variable for the shell in the container; -C trusts its self-signed certificate.
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"]
       interval: 5s
-      timeout: 3s
-      retries: 10
+      timeout: 5s
+      retries: 20
+      start_period: 20s
 
 volumes:
-  postgres-data:
+  sqlserver-data:

@@ -1,54 +1,58 @@
 using Dapper;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
 /// <summary>The schema that the migrations create for accounts.</summary>
-public class UsersSchemaTests(PostgresContainerFixture postgres)
+public class UsersSchemaTests(SqlServerContainerFixture sqlServer)
 {
-    private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
-
-    private sealed record Column(string Name, string Type, int? MaxLength, string Nullable);
-
     [Fact]
     public async Task Users_table_has_the_designed_columns_and_lengths()
     {
-        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
 
-        var columns = await connection.QueryAsync<(string, string, int?, string)>(new CommandDefinition(
-            """
-            SELECT column_name::text, data_type::text, character_maximum_length::int, is_nullable::text
-            FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = 'users'
-            """,
-            cancellationToken: CancellationToken));
+        var columns = await connection.ColumnsAsync("users");
 
-        columns.Select(c => new Column(c.Item1, c.Item2, c.Item3, c.Item4)).ShouldBe(
+        columns.ShouldBe(
         [
-            new Column("id", "uuid", null, "NO"),
-            new Column("email", "character varying", 254, "NO"),
-            new Column("normalized_email", "character varying", 254, "NO"),
-            new Column("display_name", "character varying", 100, "NO"),
-            new Column("password_hash", "character varying", 255, "NO"),
-            new Column("created_at", "timestamp with time zone", null, "NO"),
+            new SchemaColumn("id", "uniqueidentifier", null, "NO"),
+            new SchemaColumn("email", "nvarchar", 254, "NO"),
+            new SchemaColumn("normalized_email", "nvarchar", 254, "NO"),
+            new SchemaColumn("display_name", "nvarchar", 100, "NO"),
+            new SchemaColumn("password_hash", "nvarchar", 255, "NO"),
+            new SchemaColumn("created_at", "datetimeoffset", null, "NO"),
         ], ignoreOrder: true);
+    }
+
+    // The default collation treats some different characters as equal, which would let the database, rather than
+    // EmailNormalizer, decide which emails are the same account.
+    [Fact]
+    public async Task Normalized_email_is_compared_byte_by_byte()
+    {
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
+
+        var collation = await connection.ExecuteScalarAsync<string>(new CommandDefinition(
+            """
+            SELECT COLLATION_NAME FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = 'users' AND COLUMN_NAME = 'normalized_email'
+            """,
+            cancellationToken: TestContext.Current.CancellationToken));
+
+        collation.ShouldBe("Latin1_General_100_BIN2");
     }
 
     [Fact]
     public async Task Users_table_has_a_primary_key_on_id_and_a_unique_index_on_the_normalized_email()
     {
-        await using var connection = new NpgsqlConnection(postgres.ConnectionString);
+        await using var connection = new SqlConnection(sqlServer.ConnectionString);
 
-        var indexes = await connection.QueryAsync<(string Name, string Definition)>(new CommandDefinition(
-            "SELECT indexname::text, indexdef FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'users'",
-            cancellationToken: CancellationToken));
+        var indexes = await connection.IndexesAsync("users");
 
-        var byName = indexes.ToDictionary(index => index.Name, index => index.Definition);
-        byName.Keys.ShouldBe(["pk_users", "ix_users_normalized_email"], ignoreOrder: true);
-        byName["pk_users"].ShouldContain("UNIQUE INDEX");
-        byName["pk_users"].ShouldEndWith("(id)");
-        byName["ix_users_normalized_email"].ShouldContain("UNIQUE INDEX");
-        byName["ix_users_normalized_email"].ShouldEndWith("(normalized_email)");
+        indexes.ShouldBe(
+        [
+            new SchemaIndex("pk_users", IsPrimaryKey: true, IsUnique: true, "id"),
+            new SchemaIndex("ix_users_normalized_email", IsPrimaryKey: false, IsUnique: true, "normalized_email"),
+        ], ignoreOrder: true);
     }
 }

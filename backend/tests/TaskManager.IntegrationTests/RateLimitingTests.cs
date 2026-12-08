@@ -12,7 +12,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
-public class RateLimitingTests(PostgresContainerFixture postgres)
+public class RateLimitingTests(SqlServerContainerFixture sqlServer)
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -46,7 +46,7 @@ public class RateLimitingTests(PostgresContainerFixture postgres)
         register.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         login.StatusCode.ShouldBe(HttpStatusCode.TooManyRequests);
         hasher.Operations.Count.ShouldBe(operationsBefore);
-        (await AuthApi.StoredUsersAsync(postgres.ConnectionString, email)).ShouldBeEmpty();
+        (await AuthApi.StoredUsersAsync(sqlServer.ConnectionString, email)).ShouldBeEmpty();
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public class RateLimitingTests(PostgresContainerFixture postgres)
     {
         var recording = hasher = new RecordingPasswordHasher();
 
-        return new ApiFactory(postgres.ConnectionString, authPermitLimit: 2)
+        return new ApiFactory(sqlServer.ConnectionString, authPermitLimit: 2)
             .WithWebHostBuilder(builder => builder.UseStatedClientIp().ConfigureTestServices(services =>
                 services.AddSingleton<IPasswordHasher>(provider =>
                 {

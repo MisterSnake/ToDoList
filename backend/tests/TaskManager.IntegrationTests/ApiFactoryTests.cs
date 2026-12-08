@@ -4,12 +4,12 @@ using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
-public class ApiFactoryTests(PostgresContainerFixture postgres)
+public class ApiFactoryTests(SqlServerContainerFixture sqlServer)
 {
     [Fact]
     public async Task Api_boots_and_serves_the_test_endpoints()
     {
-        await using var factory = new ApiFactory(postgres.ConnectionString);
+        await using var factory = new ApiFactory(sqlServer.ConnectionString);
         using var client = factory.CreateClient();
 
         var response = await client.PostAsJsonAsync(
