@@ -194,15 +194,26 @@ jobs:
           chmod +x "$RUNNER_TEMP/migrations/efbundle"
           "$RUNNER_TEMP/migrations/efbundle" --connection "$ConnectionStrings__Default"
 
+      # With a token of the job's sign-in. sqlcmd's own default credential tries the runner's managed identity,
+      # which answers 401, and never reaches the Azure CLI.
       - name: Give the API access to the database
-        uses: azure/sql-action@v2.4
-        with:
-          connection-string: >-
-            Server=tcp:${{ steps.infra.outputs.sqlServerFqdn }},1433;Initial Catalog=${{ steps.infra.outputs.databaseName }};Authentication=Active Directory Default;Encrypt=True;Connection Timeout=60
-          path: infra/sql/grant-api-user.sql
-          arguments: >-
-            -b -v ApiUserName=${{ steps.infra.outputs.apiIdentityName }} -v ApiClientId=${{ steps.infra.outputs.apiIdentityClientId }}
-          skip-firewall-check: true
+        shell: pwsh
+        env:
+          SQL_SERVER_FQDN: ${{ steps.infra.outputs.sqlServerFqdn }}
+          DATABASE: ${{ steps.infra.outputs.databaseName }}
+          API_USER_NAME: ${{ steps.infra.outputs.apiIdentityName }}
+          API_CLIENT_ID: ${{ steps.infra.outputs.apiIdentityClientId }}
+        run: |
+          Install-Module SqlServer -RequiredVersion 22.4.5.1 -Scope CurrentUser -Force
+
+          $token = az account get-access-token --resource https://database.windows.net/ --query accessToken --output tsv
+          if ($LASTEXITCODE -ne 0) { throw 'Could not get a database access token.' }
+          Write-Output "::add-mask::$token"
+
+          Invoke-Sqlcmd -ServerInstance $env:SQL_SERVER_FQDN -Database $env:DATABASE -AccessToken $token `
+            -InputFile "$env:GITHUB_WORKSPACE/infra/sql/grant-api-user.sql" `
+            -Variable "ApiUserName=$env:API_USER_NAME", "ApiClientId=$env:API_CLIENT_ID" `
+            -ConnectionTimeout 60 -AbortOnError
 
       - name: Remove this runner from the database firewall
         if: ${{ always() && steps.infra.outputs.sqlServerName != '' }}
