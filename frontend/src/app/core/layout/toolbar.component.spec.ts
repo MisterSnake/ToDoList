@@ -59,7 +59,7 @@ describe('ToolbarComponent', () => {
     it('shows the app name, "Log in" and "Sign up" to anonymous users', async () => {
       await render();
 
-      expect(element.querySelector('h1')?.textContent).toContain('BallastLane Task Manager');
+      expect(element.querySelector('h1')?.textContent?.trim()).toBe('Task Manager');
       expect(labelsIn(element)).toEqual(['Log in', 'Sign up']);
       expect(action(element, 'login').getAttribute('href')).toBe('/login');
       expect(action(element, 'register').getAttribute('href')).toBe('/register');

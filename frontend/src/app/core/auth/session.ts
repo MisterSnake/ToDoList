@@ -12,7 +12,7 @@ export interface Session {
   user: SessionUser;
 }
 
-export const SESSION_STORAGE_KEY = 'ballastlane.session';
+export const SESSION_STORAGE_KEY = 'taskmanager.session';
 
 export function isExpired(session: Session, now = Date.now()): boolean {
   return Date.parse(session.expiresAt) <= now;

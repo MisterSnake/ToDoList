@@ -9,7 +9,7 @@ describe('AppComponent', () => {
     await fixture.whenStable();
     const element = fixture.nativeElement as HTMLElement;
 
-    expect(element.querySelector('h1')?.textContent).toContain('BallastLane Task Manager');
+    expect(element.querySelector('h1')?.textContent?.trim()).toBe('Task Manager');
     expect(element.querySelector('main router-outlet')).not.toBeNull();
   });
 });

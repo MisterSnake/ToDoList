@@ -1,4 +1,4 @@
-name: ballastlane
+name: taskmanager
 
 services:
   postgres:
@@ -6,16 +6,16 @@ services:
     image: postgres:19-alpine
     environment:
       # Local development credentials only; not secrets.
-      POSTGRES_DB: ballastlane
-      POSTGRES_USER: ballastlane
-      POSTGRES_PASSWORD: ballastlane_local
+      POSTGRES_DB: taskmanager
+      POSTGRES_USER: taskmanager
+      POSTGRES_PASSWORD: taskmanager_local
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       # PostgreSQL 18+ images expect the volume at /var/lib/postgresql.
       - postgres-data:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ballastlane -d ballastlane"]
+      test: ["CMD-SHELL", "pg_isready -U taskmanager -d taskmanager"]
       interval: 5s
       timeout: 3s
       retries: 10
