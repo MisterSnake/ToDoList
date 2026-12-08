@@ -188,7 +188,7 @@ Triggers: `pull_request` to `main` and `push` to every branch. Default `permissi
   (npm ci, ng test,                                            2 bicep deploy -> outputs
    ng build, dist artifact)                                    3 firewall + runner IP
                                                                4 efbundle (migrations)
-                                                               5 db user script (sqlcmd)
+                                                               5 db user script (Invoke-Sqlcmd)
                                                                6 firewall - runner IP (always)
                                                                7 containerapp update --image :sha
                                                                8 config.json + SWA deploy
