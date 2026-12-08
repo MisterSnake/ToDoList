@@ -40,6 +40,7 @@
 - [x] 6.1 Search tracked file contents and paths for `ballast`, ignoring case. Verify that the only matches are under `openspec/changes/archive/` and in this change's own artifacts (`openspec/changes/rename-to-task-manager/`). Also search for `TaskManager Task Manager`: no results.
 - [x] 6.2 Generate the combined coverage report (`backend/coverage.ps1` or `coverage.sh`). Verify that it includes every `TaskManager.*` assembly with non-zero coverage, roughly matching the baseline.
 - [ ] 6.3 Follow the README Quick start from a fresh database, word for word. Verify that every command runs as written.
+  - Note: not run. Windows Smart App Control blocks the locally built .NET DLLs. Tests, coverage, migrations and the API were verified in a Linux .NET SDK container instead. Archived unverified by the owner's decision.
 - [x] 6.4 Run the frontend against the API. Verify that the browser tab and toolbar show "Task Manager" at desktop and mobile widths, and that sign-up, sign-in and the task list work.
 
 ## Workflow follow-up
