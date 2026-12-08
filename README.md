@@ -681,10 +681,20 @@ sent; use exactly that value as `subject`.
 Under **Deployment branches and tags**, allow only `main`. Then add:
 
 - **Environment variables:** the six values printed above.
-- **Environment secrets:** `JWT_SIGNING_KEY` and `PASSWORD_PEPPER`, each from a separate run of:
+- **Environment secrets:** `JWT_SIGNING_KEY` and `PASSWORD_PEPPER`, each a different random value.
+
+  Generate them in a terminal **on your own computer** (any folder), or in Azure Cloud Shell. Run the command once
+  per secret and paste each output straight into its GitHub secret. Do not save the values in the repository.
 
   ```sh
   openssl rand -base64 48
+  ```
+
+  The output is one line of 64 characters. Git Bash on Windows, macOS and Linux include `openssl`. If your terminal
+  does not find it, this does the same with Node.js:
+
+  ```sh
+  node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
   ```
 
 > **Keep a copy of the pepper outside GitHub**, in a password manager. GitHub does not show a secret again, and a
