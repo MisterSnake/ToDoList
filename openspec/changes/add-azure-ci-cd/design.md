@@ -217,7 +217,7 @@ Triggers: `pull_request` to `main` and `push` to every branch. Default `permissi
 ### Federated sign-in
 
 Entra application registration with a service principal, federated credential subject
-`repo:<owner>/<repo>:environment:production`, role **Contributor on the resource group only**. Because the
+`repo:<owner>@<owner id>/<repo>@<repo id>:environment:production` (GitHub includes the numeric ids), role **Contributor on the resource group only**. Because the
 `production` environment only runs on `main`, other branches cannot obtain a token. Bicep creates no role
 assignments, so Contributor is sufficient.
 

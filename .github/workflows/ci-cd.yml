@@ -158,7 +158,7 @@ jobs:
           JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
           PASSWORD_PEPPER: ${{ secrets.PASSWORD_PEPPER }}
         run: |
-          for name in DEPLOYMENT_PRINCIPAL_OBJECT_ID DEPLOYMENT_PRINCIPAL_NAME JWT_SIGNING_KEY PASSWORD_PEPPER; do
+          for name in RESOURCE_GROUP DEPLOYMENT_PRINCIPAL_OBJECT_ID DEPLOYMENT_PRINCIPAL_NAME JWT_SIGNING_KEY PASSWORD_PEPPER; do
             [ -n "${!name}" ] || { echo "::error::$name is not set in the production environment."; exit 1; }
           done
 

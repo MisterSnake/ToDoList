@@ -636,8 +636,11 @@ Only one deployment runs at a time. Other branches and pull requests never sign 
 ### One-time setup
 
 You need an Azure subscription where you can create app registrations and assign roles, and admin access to the
-GitHub repository. Run the commands in [Azure Cloud Shell](https://shell.azure.com) (bash), in one session. In a
-fork, replace `MisterSnake/ToDoList` with your repository.
+GitHub repository. Run the commands in [Azure Cloud Shell](https://shell.azure.com) (bash), in one session.
+
+The `subject` in step 2 names this repository, with the numeric ids of its owner and of itself:
+`repo:<owner>@<owner id>/<repository>@<repository id>:environment:production`. In a fork, replace it with yours;
+`https://api.github.com/repos/<owner>/<repository>` shows both ids (`owner.id` and `id`).
 
 **1. Resource group and resource providers.** The deployment identity has rights only inside the group, so it cannot
 register providers itself.
@@ -662,7 +665,7 @@ az role assignment create --assignee-object-id "$OBJECT_ID" --assignee-principal
 az ad app federated-credential create --id "$APP_ID" --parameters '{
   "name": "github-production",
   "issuer": "https://token.actions.githubusercontent.com",
-  "subject": "repo:MisterSnake/ToDoList:environment:production",
+  "subject": "repo:MisterSnake@36684081/ToDoList@1487816568:environment:production",
   "audiences": ["api://AzureADTokenExchange"]
 }'
 
@@ -674,13 +677,45 @@ echo "AZURE_PRINCIPAL_OBJECT_ID=$OBJECT_ID"
 echo "AZURE_PRINCIPAL_NAME=taskmanager-deploy"
 ```
 
-If the sign-in step later fails because no federated credential matches, the error shows the subject that GitHub
-sent; use exactly that value as `subject`.
+If the sign-in step later fails with `AADSTS700213: No matching federated identity record found`, the error shows
+the subject that GitHub sent. Set exactly that value, then re-run the failed jobs:
+
+```sh
+APP_ID=$(az ad app list --display-name taskmanager-deploy --query '[0].appId' --output tsv)
+az ad app federated-credential update --id "$APP_ID" --federated-credential-id github-production --parameters '{
+  "name": "github-production",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "<subject from the error>",
+  "audiences": ["api://AzureADTokenExchange"]
+}'
+```
 
 **3. GitHub environment.** In the repository: **Settings > Environments > New environment**, named `production`.
 Under **Deployment branches and tags**, allow only `main`. Then add:
 
-- **Environment variables:** the six values printed above.
+- **Environment variables**, on the **variables** tab and not as secrets, with these exact names:
+
+  | Variable | Value |
+  |----------|-------|
+  | `AZURE_CLIENT_ID` | Application (client) id of `taskmanager-deploy` |
+  | `AZURE_TENANT_ID` | Your tenant id |
+  | `AZURE_SUBSCRIPTION_ID` | Your subscription id |
+  | `AZURE_RESOURCE_GROUP` | `rg-taskmanager` |
+  | `AZURE_PRINCIPAL_OBJECT_ID` | Object id of the service principal (not of the app registration) |
+  | `AZURE_PRINCIPAL_NAME` | `taskmanager-deploy` |
+
+  Step 2 prints them. To get the ids again later, in Cloud Shell:
+
+  ```sh
+  APP_ID=$(az ad app list --display-name taskmanager-deploy --query '[0].appId' --output tsv)
+  echo "AZURE_CLIENT_ID=$APP_ID"
+  echo "AZURE_PRINCIPAL_OBJECT_ID=$(az ad sp show --id "$APP_ID" --query id --output tsv)"
+  echo "AZURE_TENANT_ID=$(az account show --query tenantId --output tsv)"
+  echo "AZURE_SUBSCRIPTION_ID=$(az account show --query id --output tsv)"
+  ```
+
+  An empty `AZURE_CLIENT_ID` means the identity does not exist yet: do steps 1 and 2 first.
+
 - **Environment secrets:** `JWT_SIGNING_KEY` and `PASSWORD_PEPPER`, each a different random value.
 
   Generate them in a terminal **on your own computer** (any folder), or in Azure Cloud Shell. Run the command once
@@ -705,6 +740,10 @@ Under **Deployment branches and tags**, allow only `main`. Then add:
 App cannot pull, so the first *Deploy to Azure* job fails. Open the repository's **Packages > taskmanager-api >
 Package settings**, change the visibility to **Public**, and choose **Re-run failed jobs**. This is needed once. The
 image holds no secrets. The run's summary ends with the address of the application.
+
+If the sign-in step fails with `Not all values are present. Ensure 'client-id' and 'tenant-id' are supplied`, the
+workflow got empty variables: check that they are **variables** (not secrets) of the `production` environment, with
+the names above. Then choose **Re-run failed jobs**; no new commit is needed.
 
 To preview what the template would change, from a clone of the repository with `az` signed in. The values only have
 to be present for a preview:
