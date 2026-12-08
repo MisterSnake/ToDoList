@@ -612,7 +612,7 @@ Browser --> Static Web App (frontend + config.json)
 GitHub Actions ---+-- image from ghcr.io; signs in to Azure with OpenID Connect
 ```
 
-All resources are in `infra/main.bicep`, in one resource group in `eastus2`. There is no database password: the SQL
+All resources are in `infra/main.bicep`, in one resource group in `centralus`. There is no database password: the SQL
 server accepts only Microsoft Entra identities. The API's identity can read and write data; only the deployment
 identity can change the schema.
 
@@ -645,8 +645,19 @@ The `subject` in step 2 names this repository, with the numeric ids of its owner
 **1. Resource group and resource providers.** The deployment identity has rights only inside the group, so it cannot
 register providers itself.
 
+Azure restricts where some subscriptions may create SQL servers (`RegionDoesNotAllowProvisioning`), which is why the
+resources are in `centralus` and not `eastus2`. To use another region, change `location` in `infra/main.bicep` to one
+that offers Static Web Apps and is `Available` here:
+
 ```sh
-az group create --name rg-taskmanager --location eastus2
+az rest --method get --query "[status, reason]" --output tsv --url   "https://management.azure.com/subscriptions/$(az account show --query id --output tsv)/providers/Microsoft.Sql/locations/centralus/capabilities?api-version=2023-08-01"
+```
+
+Resources cannot be moved: delete those already created in the old region before deploying again. The location of
+the resource group itself does not matter.
+
+```sh
+az group create --name rg-taskmanager --location centralus
 for namespace in Microsoft.App Microsoft.Sql Microsoft.Web Microsoft.ManagedIdentity; do
   az provider register --namespace "$namespace" --wait
 done

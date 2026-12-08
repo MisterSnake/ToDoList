@@ -9,7 +9,7 @@ charges, and secured so that no database password exists and application secrets
 
 ### Requirement: Infrastructure is declared as code
 All Azure resources the application needs SHALL be declared in one Bicep template in the repository, deployed to one
-resource group in `eastus2`. Deploying the same template and parameters again SHALL leave the resources unchanged
+resource group in `centralus`. Deploying the same template and parameters again SHALL leave the resources unchanged
 and SHALL keep the database's data.
 
 #### Scenario: First deployment

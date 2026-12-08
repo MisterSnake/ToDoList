@@ -11,7 +11,7 @@ resources, CORS and a configurable API URL to this change.
 
 Affected applications: **both** (backend and frontend), plus new repository-level infrastructure and pipeline files.
 
-- **Infrastructure as code**: one Bicep template creates, in `eastus2`, an Azure SQL logical server with one
+- **Infrastructure as code**: one Bicep template creates, in `centralus`, an Azure SQL logical server with one
   serverless database on the free offer, a Container Apps environment (Consumption) with the API as a Container
   App that scales to zero, and a Static Web App on the Free plan for the frontend. Every resource is configured so
   that it cannot incur charges: the database pauses when the free monthly amount is used up, the Container App
