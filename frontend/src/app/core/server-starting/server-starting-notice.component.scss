@@ -1,0 +1,17 @@
+:host {
+  display: block;
+}
+
+// Part of the page flow, so that it never covers the toolbar or the actions of a view.
+.notice {
+  overflow: hidden;
+  margin-bottom: 1rem;
+  border-radius: var(--mat-sys-corner-medium);
+  background: var(--mat-sys-secondary-container);
+  color: var(--mat-sys-on-secondary-container);
+}
+
+.notice__text {
+  margin: 0;
+  padding: 0.75rem 1rem;
+}

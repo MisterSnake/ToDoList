@@ -1,0 +1,11 @@
+{
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": ["/config.json", "/*.{js,css,ico,png,svg,json,map,txt,woff,woff2}"]
+  },
+  "routes": [
+    { "route": "/", "headers": { "Cache-Control": "no-cache" } },
+    { "route": "/index.html", "headers": { "Cache-Control": "no-cache" } },
+    { "route": "/config.json", "headers": { "Cache-Control": "no-cache" } }
+  ]
+}

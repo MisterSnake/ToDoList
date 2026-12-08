@@ -98,6 +98,44 @@ public class TransportSecurityTests(SqlServerContainerFixture sqlServer)
         anotherClient.ShouldBe(expectedForAnotherClient);
     }
 
+    [Fact]
+    public async Task The_forwarded_scheme_of_any_peer_is_honored_when_all_proxies_are_trusted()
+    {
+        await using var factory = CreateFactory(
+            "Production",
+            ("https_port", "443"),
+            ("FORWARDEDHEADERS_ENABLED", "true"),
+            ("ForwardedHeaders:TrustAllProxies", "true"));
+
+        var response = await SendAsync(factory, "http", UntrustedAddress, ("X-Forwarded-Proto", "https"));
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Headers.Contains(Hsts).ShouldBeTrue();
+    }
+
+    // The proxy appends the address it saw, so only the last entry cannot be made up by the client.
+    [Theory]
+    [InlineData("203.0.113.2", HttpStatusCode.Accepted)]
+    [InlineData("198.51.100.99, 203.0.113.2", HttpStatusCode.Accepted)]
+    [InlineData("198.51.100.99, 203.0.113.1", HttpStatusCode.TooManyRequests)]
+    public async Task Behind_a_trusted_platform_proxy_the_rate_limit_uses_the_last_forwarded_entry(
+        string nextForwardedFor, HttpStatusCode expected)
+    {
+        await using var baseFactory = new ApiFactory(sqlServer.ConnectionString, authPermitLimit: 1);
+        await using var factory = baseFactory.WithWebHostBuilder(builder => builder
+            .UseSetting("FORWARDEDHEADERS_ENABLED", "true")
+            .UseSetting("ForwardedHeaders:TrustAllProxies", "true")
+            .UseStatedClientIp());
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add(ClientIpStartupFilter.Header, ProxyAddress);
+
+        var first = await RegisterAsClientAsync(client, "198.51.100.7, 203.0.113.1");
+        var next = await RegisterAsClientAsync(client, nextForwardedFor);
+
+        first.ShouldBe(HttpStatusCode.Accepted);
+        next.ShouldBe(expected);
+    }
+
     private static async Task<HttpStatusCode> RegisterAsClientAsync(HttpClient client, string forwardedFor)
     {
         client.DefaultRequestHeaders.Remove("X-Forwarded-For");

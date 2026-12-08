@@ -1,6 +1,7 @@
 # Task Manager
 
-Monorepo with a .NET 11 backend (Clean Architecture) and an Angular 22 frontend, backed by SQL Server (Azure SQL Database compatible).
+Monorepo with a .NET 11 backend (Clean Architecture) and an Angular 22 frontend, backed by SQL Server (Azure SQL Database compatible). It runs locally with Docker and deploys itself to
+Azure's free offers from GitHub Actions (see [Deployment](#deployment-azure)).
 
 ## Prerequisites
 
@@ -177,7 +178,10 @@ backend/                           Everything for the .NET backend
   global.json                      .NET SDK version and test runner
   .config/dotnet-tools.json        Local tools: dotnet-ef and ReportGenerator
   coverage.ps1, coverage.sh        Tests with one combined coverage report
+  Dockerfile                       Container image of the API
 frontend/                          Angular application
+infra/                             Azure resources (Bicep) and the database access script
+.github/workflows/ci-cd.yml        Tests every change and deploys main
 openspec/                          Specifications and change proposals
 docker-compose.yml                 Development SQL Server
 ```
@@ -393,6 +397,7 @@ Invoke-RestMethod "https://localhost:7080/api/tasks?page=1&pageSize=20&status=To
 | `Jwt__SigningKey`              | Yes | At least 32 random bytes, base64 encoded. Signs access tokens. |
 | `PasswordHashing__Pepper`      | Yes | At least 32 random bytes, base64 encoded. Mixed into every password hash. |
 | `Jwt__Issuer`, `Jwt__Audience` | Set in `appsettings.json` | Names written into tokens and checked when they are read. |
+| `Cors__AllowedOrigins__0`      | Only if the frontend has its own origin | An origin that may call the API from a browser, such as `https://app.example.net`: scheme, host and port, without a path or trailing slash. Add `__1` and so on for more. `*` is refused. None are allowed by default. |
 
 **The signing key, pepper and database credentials committed in `appsettings.Development.json` and
 `docker-compose.yml` are for local development only.** They are public. They let a fresh clone run without any
@@ -464,12 +469,15 @@ the API so that redirection, HSTS and the per-IP rate limit see the original sch
 | `ASPNETCORE_FORWARDEDHEADERS_ENABLED` | `true`, to read `X-Forwarded-Proto` and `X-Forwarded-For`. |
 | `ForwardedHeaders__KnownProxies__0` | The IP address of your proxy. Add `__1`, `__2` and so on for more. |
 | `ForwardedHeaders__KnownNetworks__0` | Or the network of your proxies, such as `10.0.0.0/8`. |
+| `ForwardedHeaders__TrustAllProxies` | `true` only on a platform whose proxy has no known address, **and** is the only way to reach the API, as in Azure Container Apps. Off by default. |
 | `ASPNETCORE_HTTPS_PORT` | The public HTTPS port, usually `443`. Without it, HTTP requests are not redirected. |
 
 - **List your proxy.** Forwarded headers are accepted only from the proxies and networks you list, or only from
   loopback if you list none. This differs from the ASP.NET Core default for that switch, which trusts every caller
   and would let any client fake its IP address and escape the rate limit. If the proxy is not listed, all clients
   share the proxy's IP address and therefore one rate limit.
+- With `ForwardedHeaders__TrustAllProxies=true` the lists above are ignored and any caller is believed, so a second
+  way into the API would let clients fake their address.
 - Only the last forwarded hop is read, so the API assumes a single proxy in front of it.
 - If the API serves HTTPS directly instead, give Kestrel a real certificate and leave forwarded headers disabled.
 - Set `AllowedHosts` to your host names instead of `*`.
@@ -499,7 +507,8 @@ To run all tests and merge unit and integration coverage into **one** report:
 ```
 
 The HTML report is written to `backend/artifacts/coverage/index.html` and the text summary to
-`backend/artifacts/coverage/Summary.txt`. Test projects, EF Core migrations and the `Program.cs` bootstrap are
+`backend/artifacts/coverage/Summary.txt` (and `SummaryGithub.md`, which the pipeline shows on the run's page). A
+failing test still produces the report, and the script then fails. Test projects, EF Core migrations and the `Program.cs` bootstrap are
 excluded. If PowerShell blocks the script, run
 `powershell -ExecutionPolicy Bypass -File ./coverage.ps1`.
 
@@ -521,6 +530,22 @@ The dev server proxies `/api` and `/health` to the API at <https://localhost:708
 browser stays same-origin and no CORS setup is needed. Start the API first, with its default `https` profile.
 Frontend coverage is reported separately from the backend report.
 
+### Runtime configuration
+
+Before it starts, the app reads `/config.json` (committed as `public/config.json`):
+
+```json
+{ "apiBaseUrl": "" }
+```
+
+`apiBaseUrl` is empty for the same origin, as in local development, or the absolute `http`/`https` URL of the API,
+which must then allow the frontend's origin (`Cors__AllowedOrigins__0`). One build therefore works anywhere; the
+pipeline overwrites this file when it deploys. If the file is missing or invalid, the app shows that it could not
+start, with a **Retry** button.
+
+When a backend call has waited 5 seconds, a notice says that the server is starting. Calls are not cancelled for
+being slow.
+
 The UI is built with [Angular Material](https://material.angular.dev/) (Material 3). The theme is in
 `src/styles.scss`. It uses system fonts and inline SVG icons, so nothing is downloaded from a font service.
 
@@ -541,8 +566,8 @@ The UI is built with [Angular Material](https://material.angular.dev/) (Material
   to the login page with "Your session has expired". There is no automatic renewal.
 - **Log out is client-side only:** it removes the session from the browser, but the token itself stays valid until
   it expires.
-- The token is added to calls to the application's own paths, except login and sign-up, and is never sent to other
-  origins.
+- The token is added to calls to the application's own paths, except login and sign-up, which then go to the
+  configured API. It is never added to calls to any other URL.
 
 ### Tasks
 
@@ -574,6 +599,148 @@ invalid value falls back to the default.
   month and day (`features/tasks/task-date.ts`), never through UTC, which would shift the day in many time zones. A
   task is shown as overdue when it is not done and its due date is before your local today. The datepicker does not
   offer past days, except the stored date of a task that is already overdue.
+
+## Deployment (Azure)
+
+### Architecture
+
+```
+Browser --> Static Web App (frontend + config.json)
+   |
+   +------> Container App (API, 0 to 1 replica) --managed identity--> Azure SQL Database (serverless)
+                  ^
+GitHub Actions ---+-- image from ghcr.io; signs in to Azure with OpenID Connect
+```
+
+All resources are in `infra/main.bicep`, in one resource group in `eastus2`. There is no database password: the SQL
+server accepts only Microsoft Entra identities. The API's identity can read and write data; only the deployment
+identity can change the schema.
+
+### What the pipeline does
+
+`.github/workflows/ci-cd.yml` runs on every push and on pull requests to `main`: backend unit and integration tests
+with combined coverage (downloadable, and summarized on the run's page), frontend tests and production build.
+
+A push to `main` that passes then, in this order, and stopping at the first failure:
+
+1. Publishes the API image to `ghcr.io/<owner>/taskmanager-api:<commit SHA>` and builds the migration bundle.
+2. Deploys the Bicep template, keeping the API image that is running.
+3. Opens the database firewall to the runner, applies the migrations, grants the API access, and closes the
+   firewall again, also when a step failed.
+4. Switches the API to the new image and waits for it to be ready.
+5. Writes the API's address into `config.json` and deploys the frontend.
+6. Fails the run unless `/health` reports `Healthy` within 3 minutes.
+
+Only one deployment runs at a time. Other branches and pull requests never sign in to Azure.
+
+### One-time setup
+
+You need an Azure subscription where you can create app registrations and assign roles, and admin access to the
+GitHub repository. Run the commands in [Azure Cloud Shell](https://shell.azure.com) (bash), in one session. In a
+fork, replace `MisterSnake/ToDoList` with your repository.
+
+**1. Resource group and resource providers.** The deployment identity has rights only inside the group, so it cannot
+register providers itself.
+
+```sh
+az group create --name rg-taskmanager --location eastus2
+for namespace in Microsoft.App Microsoft.Sql Microsoft.Web Microsoft.ManagedIdentity; do
+  az provider register --namespace "$namespace" --wait
+done
+```
+
+**2. Deployment identity**, which GitHub can use only from the `production` environment. No secret is created.
+
+```sh
+APP_ID=$(az ad app create --display-name taskmanager-deploy --query appId --output tsv)
+OBJECT_ID=$(az ad sp create --id "$APP_ID" --query id --output tsv)
+SUBSCRIPTION_ID=$(az account show --query id --output tsv)
+
+az role assignment create --assignee-object-id "$OBJECT_ID" --assignee-principal-type ServicePrincipal \
+  --role Contributor --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/rg-taskmanager"
+
+az ad app federated-credential create --id "$APP_ID" --parameters '{
+  "name": "github-production",
+  "issuer": "https://token.actions.githubusercontent.com",
+  "subject": "repo:MisterSnake/ToDoList:environment:production",
+  "audiences": ["api://AzureADTokenExchange"]
+}'
+
+echo "AZURE_CLIENT_ID=$APP_ID"
+echo "AZURE_TENANT_ID=$(az account show --query tenantId --output tsv)"
+echo "AZURE_SUBSCRIPTION_ID=$SUBSCRIPTION_ID"
+echo "AZURE_RESOURCE_GROUP=rg-taskmanager"
+echo "AZURE_PRINCIPAL_OBJECT_ID=$OBJECT_ID"
+echo "AZURE_PRINCIPAL_NAME=taskmanager-deploy"
+```
+
+If the sign-in step later fails because no federated credential matches, the error shows the subject that GitHub
+sent; use exactly that value as `subject`.
+
+**3. GitHub environment.** In the repository: **Settings > Environments > New environment**, named `production`.
+Under **Deployment branches and tags**, allow only `main`. Then add:
+
+- **Environment variables:** the six values printed above.
+- **Environment secrets:** `JWT_SIGNING_KEY` and `PASSWORD_PEPPER`, each from a separate run of:
+
+  ```sh
+  openssl rand -base64 48
+  ```
+
+> **Keep a copy of the pepper outside GitHub**, in a password manager. GitHub does not show a secret again, and a
+> lost or changed pepper makes every stored password unusable. There is no rotation. Changing the signing key only
+> signs everyone out.
+
+**4. First deployment.** Push or merge to `main`. The first image creates a **private** package, which the Container
+App cannot pull, so the first *Deploy to Azure* job fails. Open the repository's **Packages > taskmanager-api >
+Package settings**, change the visibility to **Public**, and choose **Re-run failed jobs**. This is needed once. The
+image holds no secrets. The run's summary ends with the address of the application.
+
+To preview what the template would change, from a clone of the repository with `az` signed in. The values only have
+to be present for a preview:
+
+```sh
+API_IMAGE=ghcr.io/mistersnake/taskmanager-api:preview \
+DEPLOYMENT_PRINCIPAL_OBJECT_ID="$OBJECT_ID" DEPLOYMENT_PRINCIPAL_NAME=taskmanager-deploy \
+JWT_SIGNING_KEY=preview PASSWORD_PEPPER=preview \
+az deployment group what-if --resource-group rg-taskmanager --parameters infra/main.bicepparam
+```
+
+### Cost safeguards
+
+| Resource | Setting that keeps it free |
+|----------|----------------------------|
+| Azure SQL Database | Free offer; when the monthly amount is used up it **pauses until next month** instead of billing. Pauses after 1 idle hour. |
+| Container App | Consumption plan, at most 1 replica, 0 when idle, within the monthly free grant. |
+| Static Web App | Free plan. |
+| Logs and images | No Log Analytics workspace or Azure Container Registry; the public GitHub registry holds the image. |
+
+The free database offer is limited per subscription, so the deployment can fail if the subscription has used it
+up. Do not add resources or raise a SKU without checking the price, and check **Cost Management** for the resource
+group after the first days.
+
+### Operating it
+
+- **Cold starts:** after an idle period the API starts from zero and the database resumes, which can take about a
+  minute. The frontend shows that the server is starting.
+- **Health probes** only check that the port is open. Do not point a monitor at `/health`: it queries the database
+  and would keep it from pausing, using up the free amount.
+- **Logs** are not stored. To follow them live:
+
+  ```sh
+  az containerapp logs show --name ca-taskmanager-api --resource-group rg-taskmanager --follow
+  ```
+
+- **Rollback:** re-run the workflow run of an earlier commit on `main` (GitHub allows this for 30 days), or revert
+  the commit. Migrations are **not** rolled back.
+- **Teardown** deletes the application **and all its data**, then the deployment identity:
+
+  ```sh
+  az group delete --name rg-taskmanager
+  az ad app delete --id "$(az ad app list --display-name taskmanager-deploy --query '[0].appId' --output tsv)"
+  ```
+
+  Also delete the `production` environment and the `taskmanager-api` package in GitHub.
 
 ## Dependency notes
 

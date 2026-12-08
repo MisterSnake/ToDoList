@@ -10,6 +10,8 @@ rm -rf artifacts/test-results artifacts/coverage
 
 dotnet tool restore
 
+# A failing test must not cost the report: its status is returned after the report is written.
+test_status=0
 dotnet test --solution TaskManager.slnx \
   --results-directory artifacts/test-results \
   --results-directory-layout per-module \
@@ -18,12 +20,13 @@ dotnet test --solution TaskManager.slnx \
   --coverlet-include "[TaskManager.*]*" \
   --coverlet-exclude "[*Tests]*" \
   --coverlet-exclude "[TaskManager.Api]Program" \
-  --coverlet-exclude-by-file "**/Migrations/*.cs"
+  --coverlet-exclude-by-file "**/Migrations/*.cs" || test_status=$?
 
 dotnet reportgenerator \
   "-reports:artifacts/test-results/**/*cobertura*.xml" \
   "-targetdir:artifacts/coverage" \
-  "-reporttypes:Html;Cobertura;TextSummary"
+  "-reporttypes:Html;Cobertura;TextSummary;MarkdownSummaryGithub"
 
 cat artifacts/coverage/Summary.txt
 echo "HTML report: artifacts/coverage/index.html"
+exit "$test_status"

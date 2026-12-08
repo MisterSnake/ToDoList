@@ -58,7 +58,7 @@ connection string differs in Azure.
 One template, deployed with `az deployment group create` to a resource group created during setup. Parameters: name
 prefix, location (`eastus2`), API image, deployment principal (object id, name), tenant id, JWT signing key and pepper
 (`@secure()`). Outputs: API FQDN, Static Web App name and host name, SQL server FQDN, database name, API identity name
-and principal id.
+and client id.
 
 | Resource | Key settings | Why |
 |---|---|---|
@@ -86,7 +86,7 @@ Container App needs no registry credentials. Alternative: Azure Container Regist
 ### Dockerfile (`backend/Dockerfile`)
 
 Multi-stage: SDK image restores and publishes `TaskManager.Api` (Release); runtime image
-`mcr.microsoft.com/dotnet/aspnet:11.0-noble-chiseled-extra` (non-root, no shell, includes ICU), listening on 8080.
+`mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled-extra` (non-root, no shell, includes ICU), listening on 8080.
 Build context is `backend/`, with a `.dockerignore` excluding `bin`, `obj`, `tests`, `artifacts`.
 
 ### CORS (API layer)
@@ -114,9 +114,11 @@ put every client in one rate-limit bucket.
 ### Database access with managed identity
 
 - The deployment principal is the server's Entra admin. It runs migrations (it owns the schema) and, after them, an
-  idempotent T-SQL script: `CREATE USER [id-<prefix>-api] FROM EXTERNAL PROVIDER WITH OBJECT_ID = '<principal id>'`
-  if missing, then `ALTER ROLE db_datareader / db_datawriter ADD MEMBER`. `WITH OBJECT_ID` avoids giving the server
-  directory read permissions.
+  idempotent T-SQL script: `CREATE USER [id-<prefix>-api] WITH SID = <identity client id>, TYPE = E` if missing, then
+  `ALTER ROLE db_datareader / db_datawriter ADD MEMBER`. `FROM EXTERNAL PROVIDER` (with or without `OBJECT_ID`) was
+  rejected: run by a service principal it requires the server's identity to hold the Entra Directory Readers role,
+  which only a privileged role administrator can assign. Trade-off: the database does not validate the id, so it comes
+  straight from the template's output.
 - The API uses `Authentication=Active Directory Managed Identity` with the user-assigned identity's client id. The
   existing connection retry also covers token acquisition when opening a connection.
 - Microsoft.Data.SqlClient may need its separate Azure authentication package for Entra authentication in the
@@ -130,7 +132,8 @@ the API would hold schema rights unless a second login is managed.
 The test-and-build stage produces an EF Core migration bundle (`dotnet ef migrations bundle`, self-contained,
 `linux-x64`, `--project` Infrastructure, `--startup-project` Api) as an artifact. The deploy job runs it with
 `--connection "Server=tcp:<fqdn>;Database=taskmanager;Authentication=Active Directory Default;Encrypt=True;"`, which
-uses the Azure CLI sign-in of the job. Before it, the job adds a firewall rule for the runner's public IP; a step
+uses the Azure CLI sign-in of the job. The same value is also set as `ConnectionStrings__Default`: the bundle
+builds the API host to find the `DbContext`, which fails without a configured connection string. Before it, the job adds a firewall rule for the runner's public IP; a step
 with `if: always()` removes it.
 
 Alternatives: migrate at API startup (the API would need schema rights and every cold start would check
@@ -145,13 +148,13 @@ migrations); a Container Apps job (more resources, and its logs are harder to se
   Using plain DOM there keeps the failure path free of Angular and works at every screen width with simple CSS.
   Alternative: `provideAppInitializer`. Rejected because a failed initializer leaves a blank page and the error has
   no component to render into.
-- A functional `apiBaseUrlInterceptor`, registered first, prefixes requests whose URL starts with `/api/` or is
+- A functional `apiBaseUrlInterceptor`, registered last, prefixes requests whose URL starts with `/api/` or is
   `/health` (or starts with `/health?`), joining with exactly one `/`. Other URLs are not touched. The existing URL
   constants and services stay; tests that assert relative URLs keep working with an empty base URL.
   Alternative: build URLs in each service. Rejected: every service and test would change, and a missed one fails only
   in production.
-- `auth.interceptor` decides on token attachment by path, so it keeps working after the prefix is added; tests
-  confirm.
+- Registered last because `auth.interceptor` attaches the token only to relative URLs, so that it never leaves the
+  application's backend. It therefore has to see the URL before the prefix is added; tests confirm.
 
 ### Server-starting notice (frontend)
 
@@ -202,7 +205,8 @@ Triggers: `pull_request` to `main` and `push` to every branch. Default `permissi
   builds the migration bundle.
 - `deploy`: `permissions: id-token: write`; GitHub environment `production`, restricted to the `main` branch, holding
   secrets `JWT_SIGNING_KEY` and `PASSWORD_PEPPER` and variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`,
-  `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`. `concurrency: { group: production, cancel-in-progress: false }`.
+  `AZURE_SUBSCRIPTION_ID`, `AZURE_RESOURCE_GROUP`, `AZURE_PRINCIPAL_OBJECT_ID`, `AZURE_PRINCIPAL_NAME` (the
+  template's SQL administrator). `concurrency: { group: production, cancel-in-progress: false }`.
 - Image ordering: the Bicep step passes the **currently running** image (read with `az containerapp show`; the new
   image on the first deployment, when no app exists). Step 7 switches to the new image only after migrations, so the
   order infrastructure -> migrations -> API -> frontend holds.
