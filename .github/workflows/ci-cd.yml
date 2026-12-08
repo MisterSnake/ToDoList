@@ -110,6 +110,8 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Development
         run: |
           dotnet tool restore
+          # dotnet ef builds the projects but does not restore their packages.
+          dotnet restore src/TaskManager.Api
           dotnet ef migrations bundle \
             --self-contained --target-runtime linux-x64 --configuration Release \
             --project src/TaskManager.Infrastructure --startup-project src/TaskManager.Api \
