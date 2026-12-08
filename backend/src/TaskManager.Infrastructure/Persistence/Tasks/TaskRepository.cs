@@ -1,5 +1,5 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using TaskManager.Application.Abstractions.Tasks;
 using TaskManager.Application.Tasks;
 using TaskManager.Domain.Tasks;
@@ -39,9 +39,7 @@ internal sealed class TaskRepository(AppDbContext context) : ITaskRepository
         context.Set<TaskItem>().Where(task => task.Id == id && task.OwnerId == ownerId);
 
     private static bool IsMissingOwner(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.ForeignKeyViolation,
-            ConstraintName: TaskItemConfiguration.OwnerForeignKey,
-        };
+        // 547: a constraint was violated. SQL Server names the constraint only in the message.
+        exception.InnerException is SqlException { Number: 547 } error
+        && error.Message.Contains(TaskItemConfiguration.OwnerForeignKey, StringComparison.Ordinal);
 }

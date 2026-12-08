@@ -4,21 +4,24 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
 /// <summary>An expected duplicate must not look like a failure in the log, and a real failure still must.</summary>
-public class DatabaseErrorLoggingTests(PostgresContainerFixture postgres)
+public class DatabaseErrorLoggingTests(SqlServerContainerFixture sqlServer)
 {
+    // The SQL Server error for a table that does not exist.
+    private const int InvalidObjectName = 208;
+
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task Registering_an_existing_email_logs_no_error()
     {
         var logs = new RecordingLoggerProvider();
-        await using var baseFactory = new ApiFactory(postgres.ConnectionString);
+        await using var baseFactory = new ApiFactory(sqlServer.ConnectionString);
         await using var factory = WithLogs(baseFactory, logs);
         using var client = factory.CreateClient();
         var email = TestData.UniqueEmail();
@@ -36,7 +39,7 @@ public class DatabaseErrorLoggingTests(PostgresContainerFixture postgres)
     {
         // A database without the schema, so that the insert fails for a real reason.
         var name = $"logging_{Guid.NewGuid():N}";
-        await using (var connection = new NpgsqlConnection(postgres.ConnectionString))
+        await using (var connection = new SqlConnection(sqlServer.ConnectionString))
         {
             await connection.ExecuteAsync(new CommandDefinition(
                 $"CREATE DATABASE {name}", cancellationToken: CancellationToken));
@@ -44,7 +47,7 @@ public class DatabaseErrorLoggingTests(PostgresContainerFixture postgres)
 
         var logs = new RecordingLoggerProvider();
         await using var baseFactory = new ApiFactory(
-            new NpgsqlConnectionStringBuilder(postgres.ConnectionString) { Database = name }.ConnectionString);
+            new SqlConnectionStringBuilder(sqlServer.ConnectionString) { InitialCatalog = name }.ConnectionString);
         await using var factory = WithLogs(baseFactory, logs);
         using var client = factory.CreateClient();
 
@@ -52,8 +55,11 @@ public class DatabaseErrorLoggingTests(PostgresContainerFixture postgres)
 
         await response.ReadProblemAsync(HttpStatusCode.InternalServerError);
         Errors(logs).ShouldContain(entry =>
-            entry.Exception != null && entry.Exception.ToString().Contains(PostgresErrorCodes.UndefinedTable));
+            ErrorNumber(entry.Exception) == InvalidObjectName);
     }
+
+    private static int? ErrorNumber(Exception? exception) =>
+        exception?.GetBaseException() is SqlException error ? error.Number : null;
 
     private static RecordingLoggerProvider.LogEntry[] Errors(RecordingLoggerProvider logs) =>
         logs.Entries.Where(entry => entry.Level >= LogLevel.Error).ToArray();

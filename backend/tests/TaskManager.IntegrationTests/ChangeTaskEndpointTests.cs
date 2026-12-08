@@ -6,7 +6,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 namespace TaskManager.IntegrationTests;
 
 /// <summary><c>PUT</c> and <c>DELETE /api/tasks/{id}</c>.</summary>
-public sealed class ChangeTaskEndpointTests(PostgresContainerFixture postgres) : TaskApiTestBase(postgres)
+public sealed class ChangeTaskEndpointTests(SqlServerContainerFixture sqlServer) : TaskApiTestBase(sqlServer)
 {
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd");
 

@@ -1,5 +1,5 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 using TaskManager.Application.Abstractions.Users;
 using TaskManager.Domain.Users;
 using TaskManager.Infrastructure.Persistence.Configurations;
@@ -27,9 +27,7 @@ internal sealed class UserRepository(AppDbContext context) : IUserRepository
     }
 
     private static bool IsDuplicateEmail(DbUpdateException exception) =>
-        exception.InnerException is PostgresException
-        {
-            SqlState: PostgresErrorCodes.UniqueViolation,
-            ConstraintName: UserConfiguration.NormalizedEmailIndex,
-        };
+        // 2601: duplicate key in a unique index; 2627: in a unique constraint. SQL Server names the constraint only in the message.
+        exception.InnerException is SqlException { Number: 2601 or 2627 } error
+        && error.Message.Contains(UserConfiguration.NormalizedEmailIndex, StringComparison.Ordinal);
 }

@@ -3,7 +3,7 @@ using Dapper;
 
 namespace TaskManager.Infrastructure.Persistence;
 
-/// <summary>Maps PostgreSQL <c>date</c> to <see cref="DateOnly"/>, without depending on Dapper's own handling.</summary>
+/// <summary>Maps SQL Server <c>date</c> to <see cref="DateOnly"/>, without depending on Dapper's own handling.</summary>
 internal sealed class DateOnlyTypeHandler : SqlMapper.TypeHandler<DateOnly>
 {
     public override DateOnly Parse(object value) =>

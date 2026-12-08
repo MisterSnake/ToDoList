@@ -29,7 +29,7 @@ public class AppDbContextTests
     // The model is built without ever connecting to this server.
     private static DbContextOptions<TContext> Options<TContext>()
         where TContext : DbContext =>
-        new DbContextOptionsBuilder<TContext>().UseNpgsql("Host=unused").Options;
+        new DbContextOptionsBuilder<TContext>().UseSqlServer("Server=unused").Options;
 
     private sealed class ExposingDbContext(DbContextOptions<ExposingDbContext> options) : AppDbContext(options)
     {

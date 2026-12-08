@@ -6,7 +6,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 namespace TaskManager.IntegrationTests;
 
 /// <summary><c>GET /api/tasks/{id}</c> and <c>GET /api/tasks</c>.</summary>
-public sealed class ReadTaskEndpointTests(PostgresContainerFixture postgres) : TaskApiTestBase(postgres)
+public sealed class ReadTaskEndpointTests(SqlServerContainerFixture sqlServer) : TaskApiTestBase(sqlServer)
 {
     [Fact]
     public async Task The_owner_can_read_a_task()

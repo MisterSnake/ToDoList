@@ -15,8 +15,7 @@ internal sealed class TaskReader(IDbConnectionFactory connectionFactory) : ITask
         created_at AS CreatedAt, updated_at AS UpdatedAt
         """;
 
-    // The cast gives PostgreSQL the type of the parameter when it is null.
-    private const string ListFilter = "owner_id = @ownerId AND (@status::text IS NULL OR status = @status::text)";
+    private const string ListFilter = "owner_id = @ownerId AND (@status IS NULL OR status = @status)";
 
     public async Task<TaskDto?> GetByIdAsync(Guid id, Guid ownerId, CancellationToken cancellationToken = default)
     {
@@ -47,7 +46,7 @@ internal sealed class TaskReader(IDbConnectionFactory connectionFactory) : ITask
             FROM tasks
             WHERE {ListFilter}
             ORDER BY due_date, created_at, id
-            LIMIT @pageSize OFFSET @offset;
+            OFFSET @offset ROWS FETCH NEXT @pageSize ROWS ONLY;
             """,
             // A 64-bit offset, so that a very large page number cannot overflow.
             new { ownerId, status = status?.ToString(), pageSize, offset = (page - 1L) * pageSize },
@@ -59,15 +58,15 @@ internal sealed class TaskReader(IDbConnectionFactory connectionFactory) : ITask
         return new PagedResult<TaskDto>(rows.Select(row => row.ToDto()).ToArray(), page, pageSize, totalCount);
     }
 
-    /// <summary>A row as the database returns it: the status by name, and times in UTC.</summary>
+    /// <summary>A row as the database returns it: the status by name.</summary>
     private sealed record TaskRow(
         Guid Id,
         string Title,
         string? Description,
         string Status,
         DateOnly DueDate,
-        DateTime CreatedAt,
-        DateTime UpdatedAt)
+        DateTimeOffset CreatedAt,
+        DateTimeOffset UpdatedAt)
     {
         public TaskDto ToDto() =>
             new(
@@ -76,7 +75,7 @@ internal sealed class TaskReader(IDbConnectionFactory connectionFactory) : ITask
                 Description,
                 Enum.Parse<TaskItemStatus>(Status),
                 DueDate,
-                new DateTimeOffset(CreatedAt, TimeSpan.Zero),
-                new DateTimeOffset(UpdatedAt, TimeSpan.Zero));
+                CreatedAt,
+                UpdatedAt);
     }
 }

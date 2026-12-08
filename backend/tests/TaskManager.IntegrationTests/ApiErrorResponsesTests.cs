@@ -10,7 +10,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 namespace TaskManager.IntegrationTests;
 
 /// <summary>Covers the scenarios of the api-error-responses specification.</summary>
-public class ApiErrorResponsesTests(PostgresContainerFixture postgres)
+public class ApiErrorResponsesTests(SqlServerContainerFixture sqlServer)
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -133,7 +133,7 @@ public class ApiErrorResponsesTests(PostgresContainerFixture postgres)
     }
 
     private ApiFactory CreateFactory(string environment = "Development") =>
-        new(postgres.ConnectionString, environment);
+        new(sqlServer.ConnectionString, environment);
 
     /// <summary>Asserts the shape every error response must have and returns its body.</summary>
     private static async Task<JsonElement> ReadProblemAsync(HttpResponseMessage response, HttpStatusCode expected)

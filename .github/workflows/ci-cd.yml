@@ -1,0 +1,278 @@
+# Tests every change. A push to main that passes is then deployed to Azure. See "Deployment" in the README.
+name: CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ['**']
+
+permissions:
+  contents: read
+
+jobs:
+  backend-test:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+
+      # Unit and integration tests; Testcontainers uses the runner's Docker.
+      - name: Test with combined coverage
+        run: backend/coverage.sh
+
+      - name: Show the coverage summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f backend/artifacts/coverage/SummaryGithub.md ]; then
+            cat backend/artifacts/coverage/SummaryGithub.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-coverage
+          path: |
+            backend/artifacts/coverage
+            backend/artifacts/test-results
+
+  frontend-test:
+    name: Frontend tests and build
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+      - run: npx ng test --watch=false
+      - run: npx ng build
+
+      # The build reads the API address at startup, so this exact output is what gets deployed.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: frontend
+          path: frontend/dist/frontend/browser
+          if-no-files-found: error
+
+  publish:
+    name: Publish image and migrations
+    needs: [backend-test, frontend-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.image.outputs.name }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Registry names must be lower case; the owner's name may not be.
+      - id: image
+        name: Name the image after the commit
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/taskmanager-api:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend
+          push: true
+          tags: ${{ steps.image.outputs.name }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: backend/global.json
+
+      - name: Build the migration bundle
+        working-directory: backend
+        env:
+          # Building the bundle starts the API's host, which accepts the committed secrets only in Development.
+          ASPNETCORE_ENVIRONMENT: Development
+        run: |
+          dotnet tool restore
+          dotnet ef migrations bundle \
+            --self-contained --target-runtime linux-x64 --configuration Release \
+            --project src/TaskManager.Infrastructure --startup-project src/TaskManager.Api \
+            --output "$RUNNER_TEMP/efbundle"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: migrations
+          path: ${{ runner.temp }}/efbundle
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to Azure
+    needs: publish
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # Restricted to main; the Azure sign-in is only accepted for this environment.
+    environment: production
+    concurrency:
+      group: production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      IMAGE: ${{ needs.publish.outputs.image }}
+      AZURE_EXTENSION_USE_DYNAMIC_INSTALL: yes_without_prompt
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The infrastructure keeps the image that is running: the new one starts only after the migrations.
+      - id: infra
+        name: Deploy the infrastructure
+        env:
+          DEPLOYMENT_PRINCIPAL_OBJECT_ID: ${{ vars.AZURE_PRINCIPAL_OBJECT_ID }}
+          DEPLOYMENT_PRINCIPAL_NAME: ${{ vars.AZURE_PRINCIPAL_NAME }}
+          JWT_SIGNING_KEY: ${{ secrets.JWT_SIGNING_KEY }}
+          PASSWORD_PEPPER: ${{ secrets.PASSWORD_PEPPER }}
+        run: |
+          for name in DEPLOYMENT_PRINCIPAL_OBJECT_ID DEPLOYMENT_PRINCIPAL_NAME JWT_SIGNING_KEY PASSWORD_PEPPER; do
+            [ -n "${!name}" ] || { echo "::error::$name is not set in the production environment."; exit 1; }
+          done
+
+          # An empty answer means there is no app yet. A failing command stops the step.
+          running=$(az containerapp list --resource-group "$RESOURCE_GROUP" \
+            --query "[?name=='ca-taskmanager-api'].properties.template.containers[0].image | [0]" --output tsv)
+          export API_IMAGE="${running:-$IMAGE}"
+
+          outputs=$(az deployment group create --resource-group "$RESOURCE_GROUP" \
+            --name "taskmanager-$GITHUB_RUN_ID" --parameters infra/main.bicepparam \
+            --query properties.outputs --output json)
+          jq -r 'to_entries[] | "\(.key)=\(.value.value)"' <<< "$outputs" >> "$GITHUB_OUTPUT"
+
+      - name: Allow this runner through the database firewall
+        env:
+          SQL_SERVER: ${{ steps.infra.outputs.sqlServerName }}
+        run: |
+          ip=$(curl --fail --silent --show-error --retry 3 https://api.ipify.org)
+          az sql server firewall-rule create --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "github-runner-$GITHUB_RUN_ID" --start-ip-address "$ip" --end-ip-address "$ip" --output none
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: migrations
+          path: ${{ runner.temp }}/migrations
+
+      # Signs in as the job's Azure CLI identity. The long timeout covers a paused database resuming.
+      - name: Apply the database migrations
+        env:
+          ConnectionStrings__Default: >-
+            Server=tcp:${{ steps.infra.outputs.sqlServerFqdn }},1433;Database=${{ steps.infra.outputs.databaseName }};Authentication=Active Directory Default;Encrypt=True;Connect Timeout=60
+        run: |
+          chmod +x "$RUNNER_TEMP/migrations/efbundle"
+          "$RUNNER_TEMP/migrations/efbundle" --connection "$ConnectionStrings__Default"
+
+      - name: Give the API access to the database
+        uses: azure/sql-action@v2.4
+        with:
+          connection-string: >-
+            Server=tcp:${{ steps.infra.outputs.sqlServerFqdn }},1433;Initial Catalog=${{ steps.infra.outputs.databaseName }};Authentication=Active Directory Default;Encrypt=True;Connection Timeout=60
+          path: infra/sql/grant-api-user.sql
+          arguments: >-
+            -b -v ApiUserName=${{ steps.infra.outputs.apiIdentityName }} -v ApiClientId=${{ steps.infra.outputs.apiIdentityClientId }}
+          skip-firewall-check: true
+
+      - name: Remove this runner from the database firewall
+        if: ${{ always() && steps.infra.outputs.sqlServerName != '' }}
+        env:
+          SQL_SERVER: ${{ steps.infra.outputs.sqlServerName }}
+        run: |
+          az sql server firewall-rule delete --resource-group "$RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "github-runner-$GITHUB_RUN_ID"
+
+      - name: Update the API
+        env:
+          API_NAME: ${{ steps.infra.outputs.apiName }}
+          HEALTH_URL: https://${{ steps.infra.outputs.apiFqdn }}/health
+        run: |
+          az containerapp update --resource-group "$RESOURCE_GROUP" --name "$API_NAME" --image "$IMAGE" --output none
+
+          # The previous revision keeps serving until the new one is ready, so wait for the new one: otherwise
+          # a version that cannot start would pass the health check.
+          deadline=$((SECONDS + 300))
+          while true; do
+            # The app scales to zero; a request gives the new revision a reason to start.
+            curl --silent --max-time 30 --output /dev/null "$HEALTH_URL" || true
+            read -r latest ready < <(az containerapp show --resource-group "$RESOURCE_GROUP" --name "$API_NAME" \
+              --query "join(' ', [properties.latestRevisionName, properties.latestReadyRevisionName || '-'])" \
+              --output tsv)
+            [ "$latest" = "$ready" ] && break
+            if ((SECONDS >= deadline)); then
+              echo "::error::Revision $latest did not become ready."
+              exit 1
+            fi
+            sleep 10
+          done
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: frontend
+          path: dist
+
+      - id: frontend
+        name: Point the frontend at the API
+        env:
+          API_FQDN: ${{ steps.infra.outputs.apiFqdn }}
+          STATIC_WEB_APP: ${{ steps.infra.outputs.staticWebAppName }}
+        run: |
+          jq -n --arg url "https://$API_FQDN" '{apiBaseUrl: $url}' > dist/config.json
+
+          token=$(az staticwebapp secrets list --resource-group "$RESOURCE_GROUP" --name "$STATIC_WEB_APP" \
+            --query properties.apiKey --output tsv)
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the frontend
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ steps.frontend.outputs.token }}
+          action: upload
+          app_location: dist
+          skip_app_build: true
+          skip_api_build: true
+
+      # Allows for the API starting from zero and the database resuming.
+      - name: Check the health of the deployed API
+        env:
+          HEALTH_URL: https://${{ steps.infra.outputs.apiFqdn }}/health
+          SITE_URL: https://${{ steps.infra.outputs.staticWebAppHostName }}
+        run: |
+          deadline=$((SECONDS + 180))
+          until [ "$(curl --silent --max-time 60 "$HEALTH_URL" | jq -r .status 2>/dev/null)" = "Healthy" ]; do
+            if ((SECONDS >= deadline)); then
+              echo "::error::$HEALTH_URL did not report Healthy within 3 minutes."
+              exit 1
+            fi
+            sleep 10
+          done
+          echo "Deployed to $SITE_URL" >> "$GITHUB_STEP_SUMMARY"

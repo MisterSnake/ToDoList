@@ -1,3 +1,4 @@
+using System.Data.SqlTypes;
 using Microsoft.Extensions.DependencyInjection;
 using TaskManager.Application.Abstractions.Tasks;
 using TaskManager.Application.Common;
@@ -8,11 +9,11 @@ using TaskManager.IntegrationTests.Infrastructure;
 namespace TaskManager.IntegrationTests;
 
 /// <summary>The Dapper read side, over rows written by the EF Core write side.</summary>
-public sealed class TaskReaderTests(PostgresContainerFixture postgres) : IAsyncDisposable
+public sealed class TaskReaderTests(SqlServerContainerFixture sqlServer) : IAsyncDisposable
 {
     private static readonly DateOnly FirstDay = new(2027, 1, 1);
 
-    private readonly ServiceProvider _provider = InfrastructureServices.Build(postgres.ConnectionString);
+    private readonly ServiceProvider _provider = InfrastructureServices.Build(sqlServer.ConnectionString);
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -69,10 +70,10 @@ public sealed class TaskReaderTests(PostgresContainerFixture postgres) : IAsyncD
 
         var result = await ListAsync(ownerId);
 
-        // The text form of a UUID sorts like the bytes that PostgreSQL compares.
+        // SqlGuid compares ids the way SQL Server sorts uniqueidentifier.
         Guid[] expected =
         [
-            .. sameMoment.Select(task => task.Id).OrderBy(id => id.ToString(), StringComparer.Ordinal),
+            .. sameMoment.Select(task => task.Id).OrderBy(id => new SqlGuid(id)),
             firstCreated.Id,
             secondCreated.Id,
             later.Id,

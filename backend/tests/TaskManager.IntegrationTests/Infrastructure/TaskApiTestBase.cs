@@ -3,7 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.Domain.Tasks;
 
 namespace TaskManager.IntegrationTests.Infrastructure;
@@ -13,9 +13,9 @@ public abstract class TaskApiTestBase : IAsyncDisposable
 {
     protected const string TasksRoute = "/api/tasks";
 
-    protected TaskApiTestBase(PostgresContainerFixture postgres)
+    protected TaskApiTestBase(SqlServerContainerFixture sqlServer)
     {
-        ConnectionString = postgres.ConnectionString;
+        ConnectionString = sqlServer.ConnectionString;
         Factory = new ApiFactory(ConnectionString);
         Client = Factory.CreateClient();
         Storage = InfrastructureServices.Build(ConnectionString);
@@ -68,10 +68,10 @@ public abstract class TaskApiTestBase : IAsyncDisposable
 
     protected async Task<StoredTask[]> StoredTasksAsync(Guid ownerId)
     {
-        await using var connection = new NpgsqlConnection(ConnectionString);
+        await using var connection = new SqlConnection(ConnectionString);
         var rows = await connection.QueryAsync<(Guid, string, string?, string, DateTime)>(new CommandDefinition(
             """
-            SELECT id, title, description, status, due_date::timestamp
+            SELECT id, title, description, status, CAST(due_date AS datetime2)
             FROM tasks WHERE owner_id = @ownerId ORDER BY due_date, created_at, id
             """,
             new { ownerId },

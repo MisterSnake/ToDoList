@@ -24,7 +24,7 @@ public class DependencyRuleTests
 
     [Theory]
     [InlineData("Microsoft.EntityFrameworkCore")]
-    [InlineData("Npgsql")]
+    [InlineData("Microsoft.Data.SqlClient")]
     [InlineData("MediatR")]
     [InlineData("Dapper")]
     public void Domain_references_no_infrastructure_or_messaging_library(string forbiddenPrefix)

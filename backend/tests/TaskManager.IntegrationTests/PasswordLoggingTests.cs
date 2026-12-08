@@ -7,7 +7,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
-public class PasswordLoggingTests(PostgresContainerFixture postgres)
+public class PasswordLoggingTests(SqlServerContainerFixture sqlServer)
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -17,7 +17,7 @@ public class PasswordLoggingTests(PostgresContainerFixture postgres)
     public async Task Registration_and_login_requests_never_log_the_password(string environment)
     {
         var logs = new RecordingLoggerProvider();
-        await using var baseFactory = new ApiFactory(postgres.ConnectionString, environment);
+        await using var baseFactory = new ApiFactory(sqlServer.ConnectionString, environment);
         await using var factory = baseFactory.WithWebHostBuilder(builder => builder
             // Every level of every category, far more than the shipped configuration writes.
             .ConfigureLogging(logging => logging.AddFilter<RecordingLoggerProvider>(null, LogLevel.Trace))

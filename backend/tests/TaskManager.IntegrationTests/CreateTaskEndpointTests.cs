@@ -7,7 +7,7 @@ using TaskManager.IntegrationTests.Infrastructure;
 namespace TaskManager.IntegrationTests;
 
 /// <summary><c>POST /api/tasks</c>.</summary>
-public sealed class CreateTaskEndpointTests(PostgresContainerFixture postgres) : TaskApiTestBase(postgres)
+public sealed class CreateTaskEndpointTests(SqlServerContainerFixture sqlServer) : TaskApiTestBase(sqlServer)
 {
     private static string Date(DateOnly date) => date.ToString("yyyy-MM-dd");
 

@@ -2,7 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Dapper;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 
 namespace TaskManager.IntegrationTests.Infrastructure;
 
@@ -42,8 +42,8 @@ public static class AuthApi
     /// <summary>The rows stored for an email, matched the way the API matches accounts.</summary>
     public static async Task<StoredUser[]> StoredUsersAsync(string connectionString, string email)
     {
-        await using var connection = new NpgsqlConnection(connectionString);
-        var rows = await connection.QueryAsync<(Guid, string, string, string, DateTime)>(new CommandDefinition(
+        await using var connection = new SqlConnection(connectionString);
+        var rows = await connection.QueryAsync<(Guid, string, string, string, DateTimeOffset)>(new CommandDefinition(
             """
             SELECT id, email, display_name, password_hash, created_at
             FROM users WHERE normalized_email = @normalizedEmail
@@ -55,4 +55,4 @@ public static class AuthApi
     }
 }
 
-public sealed record StoredUser(Guid Id, string Email, string DisplayName, string PasswordHash, DateTime CreatedAt);
+public sealed record StoredUser(Guid Id, string Email, string DisplayName, string PasswordHash, DateTimeOffset CreatedAt);

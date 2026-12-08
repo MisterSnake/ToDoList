@@ -4,13 +4,13 @@ using System.Net.Http.Json;
 using Dapper;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
-using Npgsql;
+using Microsoft.Data.SqlClient;
 using TaskManager.IntegrationTests.Infrastructure;
 
 namespace TaskManager.IntegrationTests;
 
 /// <summary>Every task endpoint needs a valid access token.</summary>
-public sealed class TaskAuthenticationTests(PostgresContainerFixture postgres) : TaskApiTestBase(postgres)
+public sealed class TaskAuthenticationTests(SqlServerContainerFixture sqlServer) : TaskApiTestBase(sqlServer)
 {
     public static TheoryData<string, string> EveryEndpointAndBadToken()
     {
@@ -57,7 +57,7 @@ public sealed class TaskAuthenticationTests(PostgresContainerFixture postgres) :
     public async Task A_token_for_a_deleted_account_gets_401_on_create_and_creates_nothing()
     {
         var user = await SignInAsync();
-        await using var connection = new NpgsqlConnection(ConnectionString);
+        await using var connection = new SqlConnection(ConnectionString);
         await connection.ExecuteAsync(new CommandDefinition(
             "DELETE FROM users WHERE id = @id", new { user.Id }, cancellationToken: CancellationToken));
 
