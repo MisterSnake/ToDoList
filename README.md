@@ -211,9 +211,11 @@ container does not listen, and the connection fails.
 `TrustServerCertificate=True` is needed locally because the container has a self-signed certificate. Never use it for
 a deployed database (see [Configuration and secrets](#configuration-and-secrets)).
 
-Transient errors are retried: EF Core retries writes, and opening a connection for a read or the health check is
-retried with exponential waits of up to about one minute in total, not counting the time each attempt takes. This
-lets a paused Azure SQL serverless database resume without failing the request.
+Transient errors are retried: EF Core retries writes (up to 3 attempts, waits of at most 10 seconds), and opening a
+connection for a read or the health check is retried the same way (3 attempts, waits of 2 to 10 seconds). A connection
+timeout (SqlException number `-2`) counts as transient. In Azure the connection string sets `Connect Timeout=60`, so
+one attempt can wait for a paused serverless database to resume; the worst case (attempts × 60 s plus the waits) stays
+below the 240 seconds the platform ingress allows, and unit tests enforce that.
 
 ## Backend
 
@@ -781,8 +783,8 @@ group after the first days.
 
 ### Operating it
 
-- **Cold starts:** after an idle period the API starts from zero and the database resumes, which can take about a
-  minute. The frontend shows that the server is starting.
+- **Cold starts:** after an idle period the API starts from zero and the database resumes. The first request can take
+  up to about a minute and a half; it waits rather than failing, and the frontend shows that the server is starting.
 - **Health probes** only check that the port is open. Do not point a monitor at `/health`: it queries the database
   and would keep it from pausing, using up the free amount.
 - **Logs** are not stored. To follow them live:

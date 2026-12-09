@@ -127,6 +127,49 @@ put every client in one rate-limit bucket.
 Alternative: SQL login with a password stored as a Container App secret. Rejected: a password to rotate and leak, and
 the API would hold schema rights unless a second login is managed.
 
+### Waking a paused database
+
+Found after the first deployment: after an idle hour, the first login failed with a 500, and the logs showed
+`SqlException` number `-2` ("Connection Timeout Expired ... during the post-login phase", `[Post-Login] complete=14000`).
+Pre-login, Entra authentication and the login itself took milliseconds. The server then held the login while the
+paused database resumed, and SqlClient gave up at its default `Connect Timeout` of 15 seconds. The free-offer
+database regularly takes longer than that to resume. The retries ran out before the resume finished, and a login a
+minute or two later worked. Each attempt was too short, so adding more attempts does not help.
+
+```
+  0s       15s      30s      45s      60s      75s      90s
+  DB:  [================== resuming ==================]--> online
+  now:  [--15s--]x  wait [--15s--]x  wait [--15s--]x ...        --> 500 if the budget ends first
+  fix:  [------------------ one attempt, up to 60 s ------------]--> answered
+```
+
+Decisions:
+
+- **`Connect Timeout=60` in the Azure connection string** (`ConnectionStrings__Default` in `infra/main.bicep`). One
+  attempt then waits for the whole resume. It is set only in the Azure connection string, so local development and
+  the tests keep the 15-second default and fail fast against a stopped container. The Bicep line has a comment that
+  points to the budget test below, which assumes 60 seconds.
+- **Every request fits in a 240-second budget.** Container Apps ingress ends a request after 240 seconds (504).
+  Worst case = attempts × 60 s + the sum of the maximum waits between them, and it must stay below 240 s with
+  margin:
+  - Read side (`SqlConnectionFactory`): 3 attempts (`NumberOfTries = 3`), `DeltaTime` 2 s, `MaxTimeInterval` 10 s.
+    3 × 60 + 10 + 10 = 200 s at most. In practice the first attempt succeeds once the timeout covers the resume.
+  - Write side (EF Core `EnableRetryOnFailure`): `maxRetryCount: 2` (3 attempts), `maxRetryDelay` 10 s, and error
+    number `-2` added through `errorNumbersToAdd` if EF Core's transient detector does not already treat it as
+    transient. Same 200-second worst case.
+  - Unit tests compute the worst case from the configured values and assert it is below 240 s. They also assert that
+    `-2` is retried on both sides. A later change to the retry settings cannot silently cross the ingress limit.
+- The frontend already waits: `HttpClient` has no timeout, the spec forbids cancelling before 90 s, and the
+  starting notice appears after 5 s. A cold login now takes up to about a minute and a half instead of failing.
+
+Alternatives:
+- More retries with the 15-second timeout. Rejected: each attempt restarts the wait, and the total would need many
+  attempts to cover a slow resume.
+- Keep the database awake (minimum capacity without auto-pause, or a scheduled ping). Rejected: it uses up the free
+  monthly amount and then the database pauses until next month.
+- Set the timeout in code for every connection string. Rejected: local runs and the tests would wait 60 s per
+  attempt whenever the database is down.
+
 ### Migrations
 
 The test-and-build stage produces an EF Core migration bundle (`dotnet ef migrations bundle`, self-contained,
@@ -225,8 +268,11 @@ assignments, so Contributor is sufficient.
 
 - [The first image push creates a private GHCR package, so the first deployment cannot pull it] -> README setup:
   after the first `publish` job, set the package to public and re-run the deploy job. One time only.
-- [Cold start: scale from zero plus database resume can exceed a minute] -> Connection retry (~1 min), no frontend
-  timeout, the starting notice; post-deploy health check waits up to 3 minutes.
+- [Cold start: scale from zero plus database resume can exceed a minute] -> A 60-second connect timeout in Azure and
+  retries kept within the 240-second ingress limit (see "Waking a paused database"), no frontend timeout, the starting
+  notice; post-deploy health check waits up to 3 minutes.
+- [A database resume longer than about 3 minutes still ends in a 500 or 504] -> Not seen so far. The next request
+  succeeds because the resume continues on the server.
 - [`AllowAllWindowsAzureIps` admits connections from any Azure customer's resources] -> Entra-only authentication;
   only two identities have database users.
 - [Trusting all proxies is wrong if the app ever gets another way in (VNet, second ingress)] -> The setting is named

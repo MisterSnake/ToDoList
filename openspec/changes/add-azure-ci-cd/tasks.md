@@ -43,6 +43,26 @@ implementation task.
 - [x] 3.4 Add the `MarkdownSummaryGithub` report type to `coverage.sh` and `coverage.ps1`; verify the script still
   produces the HTML and text summaries plus `SummaryGithub.md`
 
+Tasks 3.5-3.10 were added after the first deployment: the first login after an idle hour failed while the database
+resumed (see design.md, "Waking a paused database").
+
+- [x] 3.5 Unit test for `SqlConnectionFactory`: with a 60-second connect timeout, the worst case of its retry
+  settings (attempts × 60 s + maximum waits) is below 240 s, and SqlException number `-2` counts as transient; verify
+  the budget assertion fails with the current settings (6 attempts)
+- [x] 3.6 Change the read-side retry to 3 attempts, `DeltaTime` 2 s, `MaxTimeInterval` 10 s; verify 3.5 passes and
+  `DataAccessTests`, `ServiceHealthTests` and the rest of the integration suite still pass
+- [x] 3.7 Unit test for the EF Core registration: the execution strategy retries a SqlException with number `-2`, and
+  its worst case (attempts × 60 s + maximum delays) is below 240 s; verify it fails with today's
+  `EnableRetryOnFailure()` defaults
+- [x] 3.8 Configure `EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: 10 s)`, adding `-2` through
+  `errorNumbersToAdd` only if 3.7 shows it is not already transient; verify 3.7 passes and the integration suite
+  passes
+- [ ] 3.9 Add `Connect Timeout=60` to `ConnectionStrings__Default` in `infra/main.bicep`, with a comment pointing to
+  the budget tests; verify `az bicep build --file infra/main.bicep` reports no errors or warnings and, after
+  deployment, `az containerapp show` shows the new connection string
+- [x] 3.10 Update the README's cold-start note: after an idle period the first request can take up to about a minute
+  and a half while the database resumes, and it waits rather than failing; verify the text matches the design
+
 ## 4. Frontend: runtime configuration and starting notice
 
 - [x] 4.1 Unit tests for the configuration loader: valid absolute URL, empty value, trailing slash, invalid value,
@@ -71,40 +91,40 @@ implementation task.
 - [x] 5.2 Write `infra/sql/grant-api-user.sql` (idempotent `CREATE USER ... WITH SID = <client id>, TYPE = E`,
   `db_datareader`, `db_datawriter`); verify it runs twice without error against a database where it is valid, or
   review it against the T-SQL documentation if no Entra-enabled database is available yet
-- [ ] 5.3 Verify with `az deployment group what-if` against the setup resource group that the template creates
+- [x] 5.3 Verify with `az deployment group what-if` against the setup resource group that the template creates
   only the designed resources (SQL server, firewall rule, database,
   identity, environment, Container App, Static Web App) and nothing billed (no Log Analytics, no registry)
 
 ## 6. GitHub Actions workflow
 
-- [ ] 6.1 Write the `backend-test` and `frontend-test` jobs in `.github/workflows/ci-cd.yml` (triggers, read-only
+- [x] 6.1 Write the `backend-test` and `frontend-test` jobs in `.github/workflows/ci-cd.yml` (triggers, read-only
   permissions, coverage artifact and step summary, `dist` artifact); verify a push to the feature branch runs both
   jobs green and shows the coverage summary
 - [ ] 6.2 Verify the test jobs fail on purpose: push a temporary commit with a failing backend test and one with a
   broken frontend build, confirm both runs fail, then remove the commits
-- [ ] 6.3 Add the `publish` job (main only, `packages: write`, image tagged with the commit SHA, migration bundle
+- [x] 6.3 Add the `publish` job (main only, `packages: write`, image tagged with the commit SHA, migration bundle
   artifact); verify with `act` or a temporary branch condition that the image appears in GHCR, then restore the
   `main`-only condition
-- [ ] 6.4 Add the `deploy` job (environment `production`, concurrency, OIDC login, Bicep with the running image,
+- [x] 6.4 Add the `deploy` job (environment `production`, concurrency, OIDC login, Bicep with the running image,
   firewall rule with `always()` cleanup, migrations, grant script, image update, `config.json` and Static Web App
   deploy, health check with 3-minute wait); verify with `actionlint` and confirm a pull request run shows no deploy
   job and no Azure login
 
 ## 7. Documentation and end-to-end verification
 
-- [ ] 7.1 Update `README.md`: architecture, one-time Azure and GitHub setup (resource group, Entra app, federated
+- [x] 7.1 Update `README.md`: architecture, one-time Azure and GitHub setup (resource group, Entra app, federated
   credential for `environment:production`, Contributor on the group, environment variables and secrets with
   `openssl rand -base64 48`, making the GHCR package public), what the pipeline does, cost safeguards, cold starts,
   keeping the pepper safe, rollback and teardown; verify every command in it runs as written
-- [ ] 7.2 Perform the one-time setup and merge to `main`; verify the first deployment succeeds (after making the GHCR
+- [x] 7.2 Perform the one-time setup and merge to `main`; verify the first deployment succeeds (after making the GHCR
   package public if required), the post-deploy health check is green and the frontend can register, log in and
   manage tasks
 - [ ] 7.3 Verify the deployed system against the specs: CORS from another origin refused, HTTP redirects to HTTPS,
   password SQL login refused, firewall has no runner rule after the run, secrets not visible in the portal settings
   or logs, a repeated deployment replaces nothing and keeps data and sessions
-- [ ] 7.4 Verify idle behavior and cost: after an hour without traffic the Container App has zero replicas and the
-  database is paused; the first request afterwards succeeds and shows the starting notice; Cost Management shows no
-  charges for the resource group after a few days
+- [ ] 7.4 Verify idle behavior and cost, after 3.5-3.10 are deployed: after an hour without traffic the Container App
+  has zero replicas and the database is paused; the first login afterwards succeeds on the first try (no 500) and
+  shows the starting notice; Cost Management shows no charges for the resource group after a few days
 - [ ] 7.5 Run `backend/coverage.sh` locally and in the pipeline; verify the combined unit and integration coverage
   report includes the new CORS and proxy code and report the totals
 
