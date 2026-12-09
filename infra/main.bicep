@@ -1,5 +1,6 @@
 // Every Azure resource of Task Manager, deployed to one resource group.
 // Each one is set up to stay within a free offer: see "Cost safeguards" in the README before changing a SKU.
+// The one Log Analytics workspace stores application telemetry only, and is capped per day.
 
 @description('Short name that the resource names are built from.')
 @minLength(3)
@@ -30,6 +31,8 @@ param passwordPepper string
 var databaseName = 'taskmanager'
 var apiPort = 8080
 var sqlServerName = 'sql-${namePrefix}-${uniqueString(resourceGroup().id)}'
+// Monitoring Metrics Publisher: can send telemetry and metrics, and cannot read anything.
+var monitoringMetricsPublisherRoleId = '3913510d-42f4-4e42-8a64-420c390055eb'
 
 resource sqlServer 'Microsoft.Sql/servers@2023-08-01' = {
   name: sqlServerName
@@ -95,7 +98,49 @@ resource staticWebApp 'Microsoft.Web/staticSites@2024-04-01' = {
   properties: {}
 }
 
-// No log destination, so there is no Log Analytics workspace to pay for. Log streaming still works.
+// The only log storage, and only for application telemetry. 0.15 GB a day over a 31-day month stays under the free
+// 5 GB a month, and the cap stops collecting for the rest of the day instead of billing. Do not raise it: see
+// "Cost safeguards" in the README.
+resource logWorkspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' = {
+  name: 'log-${namePrefix}'
+  location: location
+  properties: {
+    sku: {
+      name: 'PerGB2018'
+    }
+    // Within the free retention period.
+    retentionInDays: 30
+    workspaceCapping: {
+      dailyQuotaGb: json('0.15')
+    }
+  }
+}
+
+resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
+  name: 'appi-${namePrefix}'
+  location: location
+  kind: 'web'
+  properties: {
+    Application_Type: 'web'
+    WorkspaceResourceId: logWorkspace.id
+    IngestionMode: 'LogAnalytics'
+    // Ingestion requires an Entra token, so the connection string alone cannot be used to send data.
+    DisableLocalAuth: true
+  }
+}
+
+// Lets the API, and nobody else, send telemetry. It cannot read it back.
+resource apiSendsTelemetry 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: appInsights
+  name: guid(appInsights.id, apiIdentity.id, monitoringMetricsPublisherRoleId)
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', monitoringMetricsPublisherRoleId)
+    principalId: apiIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+// No log destination: console and system output is not stored a second time. Log streaming still works.
 resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
   name: 'cae-${namePrefix}'
   location: location
@@ -147,6 +192,9 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
               // the 15-second default. The retry settings assume it; see RetryBudgetTests (240 s ingress limit).
               value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${apiIdentity.properties.clientId};Encrypt=True;Connect Timeout=60;'
             }
+            // An address only: with local authentication disabled it cannot be used to send data.
+            { name: 'APPLICATIONINSIGHTS_CONNECTION_STRING', value: appInsights.properties.ConnectionString }
+            { name: 'AzureMonitor__ManagedIdentityClientId', value: apiIdentity.properties.clientId }
             { name: 'Jwt__SigningKey', secretRef: 'jwt-signing-key' }
             { name: 'PasswordHashing__Pepper', secretRef: 'password-pepper' }
           ]
@@ -177,5 +225,6 @@ output staticWebAppHostName string = staticWebApp.properties.defaultHostname
 output sqlServerName string = sqlServer.name
 output sqlServerFqdn string = sqlServer.properties.fullyQualifiedDomainName
 output databaseName string = databaseName
+output appInsightsName string = appInsights.name
 output apiIdentityName string = apiIdentity.name
 output apiIdentityClientId string = apiIdentity.properties.clientId

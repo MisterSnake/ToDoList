@@ -7,58 +7,58 @@ task.
 
 ## 1. Backend: telemetry registration gated by configuration
 
-- [ ] 1.1 Add `Azure.Monitor.OpenTelemetry.AspNetCore` and `Azure.Identity` to `Directory.Packages.props` and
+- [x] 1.1 Add `Azure.Monitor.OpenTelemetry.AspNetCore` and `Azure.Identity` to `Directory.Packages.props` and
   `TaskManager.Api.csproj`, and `OpenTelemetry.Exporter.InMemory` to the test projects; verify `dotnet build` of the
   solution succeeds
-- [ ] 1.2 Unit tests (`TaskManager.UnitTests/Api`) for `AddTelemetry`: without `APPLICATIONINSIGHTS_CONNECTION_STRING`
+- [x] 1.2 Unit tests (`TaskManager.UnitTests/Api`) for `AddTelemetry`: without `APPLICATIONINSIGHTS_CONNECTION_STRING`
   (missing or blank) no `TracerProvider`, `MeterProvider` or OpenTelemetry logger provider is registered; with one
   they are registered; with `AzureMonitor:ManagedIdentityClientId` the configured credential is a
   `ManagedIdentityCredential` for that client id; without it no credential is set; sampling ratio is 1.0; verify the
   tests fail
-- [ ] 1.3 Implement `Telemetry/TelemetryExtensions.cs` (`AddTelemetry`) and call it from `Program.cs`; verify 1.2
+- [x] 1.3 Implement `Telemetry/TelemetryExtensions.cs` (`AddTelemetry`) and call it from `Program.cs`; verify 1.2
   passes
-- [ ] 1.4 Integration test: the default `WebApplicationFactory` (no connection string) has no `TracerProvider` and the
+- [x] 1.4 Integration test: the default `WebApplicationFactory` (no connection string) has no `TracerProvider` and the
   existing integration suite passes unchanged; verify it passes, guarding "tests send nothing"
 
 ## 2. Backend: what is recorded and what is filtered
 
-- [ ] 2.1 Integration tests with a factory variant that sets a connection string to an unreachable ingestion endpoint
+- [x] 2.1 Integration tests with a factory variant that sets a connection string to an unreachable ingestion endpoint
   (`http://127.0.0.1:9/`) and adds the in-memory exporter: `GET /api/tasks` yields a server activity with route and
   status 200 and a child SqlClient activity; a 404 and an unhandled-exception 500 yield server activities with those
   statuses (the exception recorded on the 500) and unchanged ProblemDetails bodies; an `ILogger` message at
   Information is exported as a log record; verify the parts not yet configured fail
-- [ ] 2.2 Integration tests on the same variant: `GET /health` yields no server activity; SqlClient activities carry
+- [x] 2.2 Integration tests on the same variant: `GET /health` yields no server activity; SqlClient activities carry
   neither `db.statement` nor `db.query.text`; every request still gets its expected status while the endpoint is
   unreachable; verify they fail
-- [ ] 2.3 Configure the ASP.NET Core instrumentation filter for the `/health` segment and the SqlClient
+- [x] 2.3 Configure the ASP.NET Core instrumentation filter for the `/health` segment and the SqlClient
   instrumentation without statement text; verify 2.1 and 2.2 pass, together with `PasswordLoggingTests` and
   `DatabaseErrorLoggingTests`
 
 ## 3. Backend: coverage
 
-- [ ] 3.1 Run `backend/coverage.sh` (or `coverage.ps1`) and verify the combined unit and integration report includes
+- [x] 3.1 Run `backend/coverage.sh` (or `coverage.ps1`) and verify the combined unit and integration report includes
   `TaskManager.Api/Telemetry` with every branch of `AddTelemetry` covered
 
 ## 4. Infrastructure
 
-- [ ] 4.1 Add to `infra/main.bicep` the Log Analytics workspace `log-<prefix>` (`PerGB2018`, `retentionInDays: 30`,
+- [x] 4.1 Add to `infra/main.bicep` the Log Analytics workspace `log-<prefix>` (`PerGB2018`, `retentionInDays: 30`,
   `workspaceCapping.dailyQuotaGb: 0.15`) and the Application Insights component `appi-<prefix>` (workspace-based,
   `DisableLocalAuth: true`), plus output `appInsightsName`; verify `az bicep build --file infra/main.bicep` succeeds
   with no warnings
-- [ ] 4.2 Add the Monitoring Metrics Publisher role assignment to `id-<prefix>-api` on the component, with name
+- [x] 4.2 Add the Monitoring Metrics Publisher role assignment to `id-<prefix>-api` on the component, with name
   `guid(appInsights.id, apiIdentity.id, roleId)` and `principalType: 'ServicePrincipal'`; verify `az bicep build`
   succeeds
-- [ ] 4.3 Add the Container App environment variables `APPLICATIONINSIGHTS_CONNECTION_STRING` and
+- [x] 4.3 Add the Container App environment variables `APPLICATIONINSIGHTS_CONNECTION_STRING` and
   `AzureMonitor__ManagedIdentityClientId`, keep the managed environment without `appLogsConfiguration`, and update the
   file's cost comments; verify `az bicep build` succeeds and `az deployment group what-if` against the existing
   resource group shows only the new resources and the changed Container App
-- [ ] 4.4 Update `README.md`: register `Microsoft.OperationalInsights` and `Microsoft.Insights` in setup step 1; in
+- [x] 4.4 Update `README.md`: register `Microsoft.OperationalInsights` and `Microsoft.Insights` in setup step 1; in
   step 2, add the conditional Role Based Access Control Administrator assignment (condition from `design.md`) with a
   note that skipping it fails deployment with `AuthorizationFailed`; replace "Logs are not stored" under "Operating it"
   with how to view requests, failures and logs in Application Insights (portal path and a sample query); add the
   daily cap and retention to the cost safeguards; verify every command in the new text runs as written against the
   real subscription
-- [ ] 4.5 Run the new setup commands once (provider registration, conditional role); verify with
+- [x] 4.5 Run the new setup commands once (provider registration, conditional role); verify with
   `az role assignment list --assignee <deploy app id> --all --output table` that the principal has Contributor and
   Role Based Access Control Administrator with a condition
 

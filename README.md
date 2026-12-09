@@ -399,6 +399,8 @@ Invoke-RestMethod "https://localhost:7080/api/tasks?page=1&pageSize=20&status=To
 | `Jwt__SigningKey`              | Yes | At least 32 random bytes, base64 encoded. Signs access tokens. |
 | `PasswordHashing__Pepper`      | Yes | At least 32 random bytes, base64 encoded. Mixed into every password hash. |
 | `Jwt__Issuer`, `Jwt__Audience` | Set in `appsettings.json` | Names written into tokens and checked when they are read. |
+| `APPLICATIONINSIGHTS_CONNECTION_STRING` | No | Turns telemetry on. Without it nothing is sent, as in local development and the tests. |
+| `AzureMonitor__ManagedIdentityClientId` | No | Client id of the user-assigned managed identity that signs telemetry. Without it the connection string alone is used, which works only against a resource that still allows local authentication. |
 | `Cors__AllowedOrigins__0`      | Only if the frontend has its own origin | An origin that may call the API from a browser, such as `https://app.example.net`: scheme, host and port, without a path or trailing slash. Add `__1` and so on for more. `*` is refused. None are allowed by default. |
 
 **The signing key, pepper and database credentials committed in `appsettings.Development.json` and
@@ -610,13 +612,15 @@ invalid value falls back to the default.
 Browser --> Static Web App (frontend + config.json)
    |
    +------> Container App (API, 0 to 1 replica) --managed identity--> Azure SQL Database (serverless)
-                  ^
-GitHub Actions ---+-- image from ghcr.io; signs in to Azure with OpenID Connect
+                  |  ^
+                  |  +-- image from ghcr.io; GitHub Actions signs in to Azure with OpenID Connect
+                  +----> Application Insights (requests, SQL calls, exceptions, logs) --> Log Analytics workspace
 ```
 
 All resources are in `infra/main.bicep`, in one resource group in `centralus`. There is no database password: the SQL
 server accepts only Microsoft Entra identities. The API's identity can read and write data; only the deployment
-identity can change the schema.
+identity can change the schema. The API sends telemetry to Application Insights with that same identity, which can
+only send, and the component refuses data that carries just the connection string.
 
 ### What the pipeline does
 
@@ -660,7 +664,8 @@ the resource group itself does not matter.
 
 ```sh
 az group create --name rg-taskmanager --location centralus
-for namespace in Microsoft.App Microsoft.Sql Microsoft.Web Microsoft.ManagedIdentity; do
+for namespace in Microsoft.App Microsoft.Sql Microsoft.Web Microsoft.ManagedIdentity \
+    Microsoft.OperationalInsights Microsoft.Insights; do
   az provider register --namespace "$namespace" --wait
 done
 ```
@@ -674,6 +679,18 @@ SUBSCRIPTION_ID=$(az account show --query id --output tsv)
 
 az role assignment create --assignee-object-id "$OBJECT_ID" --assignee-principal-type ServicePrincipal \
   --role Contributor --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/rg-taskmanager"
+
+# Lets the pipeline give the API's identity the right to send telemetry, and nothing else: the condition allows only
+# the role Monitoring Metrics Publisher, only for service principals. Without this assignment the deployment fails
+# with AuthorizationFailed at the role assignment.
+CONDITION="$(cat <<'EOF'
+((!(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})) OR (@Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {3913510d-42f4-4e42-8a64-420c390055eb} AND @Request[Microsoft.Authorization/roleAssignments:PrincipalType] ForAnyOfAnyValues:StringEqualsIgnoreCase {'ServicePrincipal'})) AND ((!(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})) OR (@Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {3913510d-42f4-4e42-8a64-420c390055eb}))
+EOF
+)"
+az role assignment create --assignee-object-id "$OBJECT_ID" --assignee-principal-type ServicePrincipal \
+  --role "Role Based Access Control Administrator" \
+  --scope "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/rg-taskmanager" \
+  --condition "$CONDITION" --condition-version 2.0
 
 az ad app federated-credential create --id "$APP_ID" --parameters '{
   "name": "github-production",
@@ -775,7 +792,8 @@ az deployment group what-if --resource-group rg-taskmanager --parameters infra/m
 | Azure SQL Database | Free offer; when the monthly amount is used up it **pauses until next month** instead of billing. Pauses after 1 idle hour. |
 | Container App | Consumption plan, at most 1 replica, 0 when idle, within the monthly free grant. |
 | Static Web App | Free plan. |
-| Logs and images | No Log Analytics workspace or Azure Container Registry; the public GitHub registry holds the image. |
+| Telemetry | One Log Analytics workspace, capped at **0.15 GB a day** (31 days stay under the free 5 GB a month) with 30-day retention. At the cap it stops collecting for the rest of the day instead of billing. Do not raise the cap in `infra/main.bicep`. |
+| Images | No Azure Container Registry; the public GitHub registry holds the image. The Container Apps environment sends its console logs nowhere, so nothing is stored twice. |
 
 The free database offer is limited per subscription, so the deployment can fail if the subscription has used it
 up. Do not add resources or raise a SKU without checking the price, and check **Cost Management** for the resource
@@ -787,7 +805,20 @@ group after the first days.
   up to about a minute and a half; it waits rather than failing, and the frontend shows that the server is starting.
 - **Health probes** only check that the port is open. Do not point a monitor at `/health`: it queries the database
   and would keep it from pausing, using up the free amount.
-- **Logs** are not stored. To follow them live:
+- **Requests, failures and logs** are in Application Insights for 30 days. In the Azure portal open the resource group
+  `rg-taskmanager`, then `appi-taskmanager`: **Investigate > Failures** lists failed requests and exceptions,
+  **Transaction search** finds individual requests, SQL calls and log messages, and **Monitoring > Logs** runs queries,
+  for example the failed requests of the last day:
+
+  ```kusto
+  requests
+  | where timestamp > ago(1d) and success == false
+  | project timestamp, name, resultCode, duration, operation_Id
+  | order by timestamp desc
+  ```
+
+  Requests to `/health` and SQL statement text are not recorded. After the very first deployment the role assignment
+  takes a few minutes to apply, so the first telemetry can be missing. To follow console output live instead:
 
   ```sh
   az containerapp logs show --name ca-taskmanager-api --resource-group rg-taskmanager --follow
