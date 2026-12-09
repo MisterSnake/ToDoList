@@ -57,7 +57,7 @@ resumed (see design.md, "Waking a paused database").
 - [x] 3.8 Configure `EnableRetryOnFailure(maxRetryCount: 2, maxRetryDelay: 10 s)`, adding `-2` through
   `errorNumbersToAdd` only if 3.7 shows it is not already transient; verify 3.7 passes and the integration suite
   passes
-- [ ] 3.9 Add `Connect Timeout=60` to `ConnectionStrings__Default` in `infra/main.bicep`, with a comment pointing to
+- [x] 3.9 Add `Connect Timeout=60` to `ConnectionStrings__Default` in `infra/main.bicep`, with a comment pointing to
   the budget tests; verify `az bicep build --file infra/main.bicep` reports no errors or warnings and, after
   deployment, `az containerapp show` shows the new connection string
 - [x] 3.10 Update the README's cold-start note: after an idle period the first request can take up to about a minute
@@ -100,7 +100,7 @@ resumed (see design.md, "Waking a paused database").
 - [x] 6.1 Write the `backend-test` and `frontend-test` jobs in `.github/workflows/ci-cd.yml` (triggers, read-only
   permissions, coverage artifact and step summary, `dist` artifact); verify a push to the feature branch runs both
   jobs green and shows the coverage summary
-- [ ] 6.2 Verify the test jobs fail on purpose: push a temporary commit with a failing backend test and one with a
+- [x] 6.2 Verify the test jobs fail on purpose: push a temporary commit with a failing backend test and one with a
   broken frontend build, confirm both runs fail, then remove the commits
 - [x] 6.3 Add the `publish` job (main only, `packages: write`, image tagged with the commit SHA, migration bundle
   artifact); verify with `act` or a temporary branch condition that the image appears in GHCR, then restore the
@@ -119,13 +119,13 @@ resumed (see design.md, "Waking a paused database").
 - [x] 7.2 Perform the one-time setup and merge to `main`; verify the first deployment succeeds (after making the GHCR
   package public if required), the post-deploy health check is green and the frontend can register, log in and
   manage tasks
-- [ ] 7.3 Verify the deployed system against the specs: CORS from another origin refused, HTTP redirects to HTTPS,
+- [x] 7.3 Verify the deployed system against the specs: CORS from another origin refused, HTTP redirects to HTTPS,
   password SQL login refused, firewall has no runner rule after the run, secrets not visible in the portal settings
   or logs, a repeated deployment replaces nothing and keeps data and sessions
-- [ ] 7.4 Verify idle behavior and cost, after 3.5-3.10 are deployed: after an hour without traffic the Container App
+- [x] 7.4 Verify idle behavior and cost, after 3.5-3.10 are deployed: after an hour without traffic the Container App
   has zero replicas and the database is paused; the first login afterwards succeeds on the first try (no 500) and
   shows the starting notice; Cost Management shows no charges for the resource group after a few days
-- [ ] 7.5 Run `backend/coverage.sh` locally and in the pipeline; verify the combined unit and integration coverage
+- [x] 7.5 Run `backend/coverage.sh` locally and in the pipeline; verify the combined unit and integration coverage
   report includes the new CORS and proxy code and report the totals
 
 ## Workflow follow-up
