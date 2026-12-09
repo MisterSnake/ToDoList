@@ -7,6 +7,7 @@ using TaskManager.Api.ErrorHandling;
 using TaskManager.Api.Health;
 using TaskManager.Api.RateLimiting;
 using TaskManager.Api.RequestLimits;
+using TaskManager.Api.Telemetry;
 using TaskManager.Api.Transport;
 using TaskManager.Application;
 using TaskManager.Infrastructure;
@@ -20,6 +21,7 @@ builder.Services.AddTokenAuthentication();
 builder.Services.AddAuthRateLimiting(builder.Configuration);
 builder.Services.AddTrustedProxies(builder.Configuration);
 builder.Services.AddCrossOriginAccess(builder.Configuration);
+builder.Services.AddTelemetry(builder.Configuration);
 // Enums travel as their names. Numbers are refused, so that only the documented values are accepted.
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false)));

@@ -1,9 +1,12 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Trace;
 
 namespace TaskManager.IntegrationTests.Infrastructure;
 
@@ -11,7 +14,8 @@ namespace TaskManager.IntegrationTests.Infrastructure;
 public sealed class ApiFactory(
     string connectionString,
     string environment = "Development",
-    int authPermitLimit = ApiFactory.UnthrottledPermitLimit)
+    int authPermitLimit = ApiFactory.UnthrottledPermitLimit,
+    string? telemetryConnectionString = null)
     : WebApplicationFactory<Program>
 {
     // Every in-memory request comes from the same client, so the real limit would throttle ordinary tests.
@@ -24,6 +28,9 @@ public sealed class ApiFactory(
 
     public TestRequestRecorder Recorder { get; } = new();
 
+    /// <summary>What telemetry would have sent. Filled only when a telemetry connection string is given.</summary>
+    public ExportedTelemetry Telemetry { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment(environment);
@@ -32,6 +39,21 @@ public sealed class ApiFactory(
         builder.UseSetting("Jwt:SigningKey", SigningKey);
         builder.UseSetting(
             "RateLimiting:Auth:PermitLimit", authPermitLimit.ToString(CultureInfo.InvariantCulture));
-        builder.ConfigureTestServices(services => services.AddTestEndpoints(Recorder));
+        if (telemetryConnectionString is not null)
+        {
+            builder.UseSetting("APPLICATIONINSIGHTS_CONNECTION_STRING", telemetryConnectionString);
+        }
+
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddTestEndpoints(Recorder);
+            if (telemetryConnectionString is not null)
+            {
+                // Captures in memory what the real exporter would send.
+                services.AddOpenTelemetry()
+                    .WithTracing(tracing => tracing.AddInMemoryExporter(Telemetry.Activities))
+                    .WithLogging(logging => logging.AddInMemoryExporter(Telemetry.LogRecords));
+            }
+        });
     }
 }

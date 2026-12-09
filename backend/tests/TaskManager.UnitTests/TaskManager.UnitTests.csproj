@@ -16,6 +16,7 @@
     <PackageReference Include="Bogus" />
     <PackageReference Include="coverlet.MTP" />
     <PackageReference Include="NSubstitute" />
+    <PackageReference Include="OpenTelemetry.Exporter.InMemory" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
