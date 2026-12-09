@@ -26,7 +26,11 @@ public static class DependencyInjection
         // The connection string is read when a context or the factory is first resolved, so that configuration
         // sources added later (environment, tests) are honored.
         services.AddDbContext<AppDbContext>((_, options) => options
-            .UseSqlServer(ConnectionString(configuration), sqlServer => sqlServer.EnableRetryOnFailure())
+            .UseSqlServer(ConnectionString(configuration), sqlServer => sqlServer.EnableRetryOnFailure(
+                maxRetryCount: 2,
+                maxRetryDelay: TimeSpan.FromSeconds(10),
+                // A connection timeout while a paused database resumes. See RetryBudgetTests.
+                errorNumbersToAdd: [SqlConnectionFactory.ConnectionTimeoutErrorNumber]))
             // EF Core logs a failed write as an error before the caller can handle it, which would report every
             // registration of an existing email as a failure. A failure that nothing handles is still logged as
             // an error by whoever catches the exception.

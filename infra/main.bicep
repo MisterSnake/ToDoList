@@ -143,7 +143,9 @@ resource api 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'Cors__AllowedOrigins__0', value: 'https://${staticWebApp.properties.defaultHostname}' }
             {
               name: 'ConnectionStrings__Default'
-              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${apiIdentity.properties.clientId};Encrypt=True;'
+              // Connect Timeout=60: a paused database holds the login while it resumes, which can take longer than
+              // the 15-second default. The retry settings assume it; see RetryBudgetTests (240 s ingress limit).
+              value: 'Server=tcp:${sqlServer.properties.fullyQualifiedDomainName},1433;Database=${databaseName};Authentication=Active Directory Managed Identity;User Id=${apiIdentity.properties.clientId};Encrypt=True;Connect Timeout=60;'
             }
             { name: 'Jwt__SigningKey', secretRef: 'jwt-signing-key' }
             { name: 'PasswordHashing__Pepper', secretRef: 'password-pepper' }
