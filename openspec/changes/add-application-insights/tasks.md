@@ -64,15 +64,17 @@ task.
 
 ## 5. Deployment verification
 
-- [ ] 5.1 Merge to `main` and let the pipeline deploy; verify the deploy job succeeds and the resource group contains
+- [x] 5.1 Merge to `main` and let the pipeline deploy; verify the deploy job succeeds and the resource group contains
   exactly one Log Analytics workspace with a 0.15 GB daily cap and 30-day retention
-- [ ] 5.2 After a few minutes, call the deployed API (a successful call, a 404 and a failed login); verify the
+- [x] 5.2 After a few minutes, call the deployed API (a successful call, a 404 and a failed login); verify the
   requests, their status codes, SQL dependencies and log messages appear in Application Insights, and that no
   `/health` request and no SQL text appear
-- [ ] 5.3 Send a telemetry item to the ingestion endpoint with only the connection string (no token); verify it is
+- [x] 5.3 Send a telemetry item to the ingestion endpoint with only the connection string (no token); verify it is
   rejected. Verify the API's identity has only Monitoring Metrics Publisher on the component and no read role
-- [ ] 5.4 Let the API scale to zero and wake it with a request; verify the database still pauses when idle, and record
+- [x] 5.4 Let the API scale to zero and wake it with a request; verify the database still pauses when idle, and record
   the cold-start time compared with before the change
+  (no baseline was recorded before the change; measured after: 26 s for a cold API start, 50 s with the database
+  resuming, 1.8 s warm; the database paused 39 minutes after its last use with telemetry on)
 
 ## Workflow follow-up
 
